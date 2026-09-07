@@ -146,6 +146,11 @@ export const deleteWorkspaceObject = createServerFn({ method: "POST" })
 
 const PatchBoothInput = z.object({
   id: z.string().uuid(),
+  x: z.number().optional(),
+  y: z.number().optional(),
+  width: z.number().optional(),
+  height: z.number().optional(),
+  rotation: z.number().optional(),
   price: z.number().nullable().optional(),
   category: z.string().nullable().optional(),
   is_electric: z.boolean().optional(),
@@ -157,6 +162,38 @@ const PatchBoothInput = z.object({
   status: z.enum(["available", "held", "assigned", "occupied", "blocked"]).optional(),
   vendor_profile_id: z.string().uuid().nullable().optional(),
 });
+
+const CreateBoothInput = z.object({
+  event_id: z.string().uuid(),
+  code: z.string().min(1),
+  x: z.number().optional(),
+  y: z.number().optional(),
+  width: z.number().optional(),
+  height: z.number().optional(),
+  rotation: z.number().optional(),
+  price: z.number().nullable().optional(),
+  category: z.string().nullable().optional(),
+  is_electric: z.boolean().optional(),
+  is_water: z.boolean().optional(),
+  is_premium: z.boolean().optional(),
+  is_corner: z.boolean().optional(),
+  staff_notes: z.string().nullable().optional(),
+  vendor_notes: z.string().nullable().optional(),
+  status: z.enum(["available", "held", "assigned", "occupied", "blocked"]).optional(),
+  vendor_profile_id: z.string().uuid().nullable().optional(),
+});
+
+export const createEventBooth = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => CreateBoothInput.parse(d))
+  .handler(async ({ data, context }): Promise<any> => {
+    const { data: row, error } = await (context.supabase.from("event_booths" as never) as any)
+      .insert(data)
+      .select()
+      .maybeSingle();
+    if (error) throw error;
+    return row;
+  });
 
 export const patchEventBooth = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

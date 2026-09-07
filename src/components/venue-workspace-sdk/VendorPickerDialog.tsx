@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Search, Star, X, Check } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { listOrgVendors, type PickerVendor } from "@/lib/vendor-picker.functions";
+import { getDevelopmentVendors, isDevelopmentVendorMode } from "@/lib/development-vendor-store";
 
 export function VendorPickerDialog({
   open,
@@ -21,7 +22,7 @@ export function VendorPickerDialog({
   const list = useServerFn(listOrgVendors);
   const q = useQuery({
     queryKey: ["org-vendors", organizationId],
-    queryFn: async () => list({ data: { organizationId } }),
+    queryFn: async () => isDevelopmentVendorMode() ? getDevelopmentVendors(organizationId) : list({ data: { organizationId } }),
     enabled: open && !!organizationId,
   });
 

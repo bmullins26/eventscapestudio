@@ -8,10 +8,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ensureDevelopmentSession, isDevelopmentAccessEnabled } from "@/lib/development-access";
 import { testPinLogin } from "@/lib/test-auth.functions";
+import { isDevelopmentAccessEnabled } from "@/lib/development-access";
 
 const SHOW_TEST_PIN_LOGIN = (import.meta.env.VITE_TEST_PIN_LOGIN_ENABLED ?? "").toString().toLowerCase() === "true";
+
+function isInvalidCredentialError(message: string | undefined) {
+  return (message ?? "").toLowerCase().includes("invalid login credentials");
+}
 
 export const Route = createFileRoute("/auth")({
   head: () => ({
@@ -39,20 +43,11 @@ function AuthPage() {
   useEffect(() => {
     let cancelled = false;
 
-    if (isDevelopmentAccessEnabled()) {
-      if (!cancelled) navigate({ to: "/app", replace: true });
-      return;
-    }
-
     supabase.auth.getUser().then(({ data }) => {
       if (!cancelled && data.user) navigate({ to: "/app", replace: true });
     });
     return () => { cancelled = true; };
   }, [navigate]);
-
-  if (isDevelopmentAccessEnabled()) {
-    return null;
-  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -71,7 +66,38 @@ function AuthPage() {
         navigate({ to: "/app" });
       } else {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
-        if (error) throw error;
+        if (error) {
+          // In local/dev flows, allow first sign-in attempt to bootstrap an account.
+          if (isDevelopmentAccessEnabled() && isInvalidCredentialError(error.message)) {
+            const { error: signUpError } = await supabase.auth.signUp({
+              email,
+              password,
+              options: {
+                emailRedirectTo: window.location.origin,
+                data: {
+                  full_name: fullName || email.split("@")[0],
+                  org_name: orgName || "Development Workspace",
+                },
+              },
+            });
+
+            if (signUpError && signUpError.message.toLowerCase().includes("weak")) {
+              throw new Error("No account found. Use a stronger password (avoid common passwords like password123) or create the account from the Create account tab.");
+            }
+
+            if (signUpError && !signUpError.message.toLowerCase().includes("already registered")) {
+              throw signUpError;
+            }
+
+            const retry = await supabase.auth.signInWithPassword({ email, password });
+            if (retry.error) throw retry.error;
+            toast.success("Account created. Signed in.");
+            navigate({ to: "/app" });
+            return;
+          }
+
+          throw error;
+        }
         toast.success("Signed in");
         navigate({ to: "/app" });
       }

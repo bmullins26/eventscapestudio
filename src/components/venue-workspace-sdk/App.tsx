@@ -1918,7 +1918,7 @@ export default function WorkspaceApp() {
     if (!dirty.size) { toast.message("Nothing changed"); return; }
     dirty.forEach(id => {
       const b = booths.find(x=>x.id===id); if (!b) return;
-      ctx.onPatchBooth?.(id, { x: b.x, y: b.y, w: b.w, h: b.h, status: b.status, price: b.price, electric: b.electric, water: b.water, corner: b.corner, premium: b.premium });
+      ctx.onPatchBooth?.(id, { x: b.x, y: b.y, w: b.w, h: b.h, rotation: b.rotation, status: b.status, price: b.price, electric: b.electric, water: b.water, corner: b.corner, premium: b.premium });
     });
     toast.success(`Saved ${dirty.size} change${dirty.size===1?"":"s"}`);
     setDirty(new Set());

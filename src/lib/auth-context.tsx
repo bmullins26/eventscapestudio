@@ -1,7 +1,15 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Session, User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
-import { DEV_ACCESS_SIGNED_OUT_KEY, ensureDevelopmentSession, isDevelopmentAccessEnabled, isDevelopmentSuperAdminUser } from "@/lib/development-access";
+import { DEV_ACCESS_SIGNED_OUT_KEY, isDevelopmentAccessEnabled, isDevelopmentMode, isDevelopmentSuperAdminUser } from "@/lib/development-access";
+
+function shouldBypassAuth() {
+  if (typeof window === "undefined") return false;
+  const host = window.location.hostname;
+  const localHost = host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host.endsWith(".localhost");
+  const envBypass = (import.meta.env.VITE_SKIP_AUTH ?? "").toString().toLowerCase() === "true";
+  return localHost || envBypass || import.meta.env.DEV;
+}
 
 export type AppRole = "super_admin" | "organizer" | "staff" | "vendor";
 export type AppSurface = "studio" | "portal" | "admin";
@@ -47,38 +55,33 @@ function roleToSurface(role: AppRole | null): AppSurface | null {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<Session | null>(null);
-  const [roles, setRoles] = useState<AppRole[]>([]);
-  const [organizations, setOrganizations] = useState<OrgMembership[]>([]);
-  const [activeOrgId, setActiveOrgId] = useState<string | null>(null);
+  const bypassAuth = shouldBypassAuth();
+  const [session, setSession] = useState<Session | null>(
+    bypassAuth
+      ? ({
+          access_token: "local-dev-token",
+          refresh_token: "local-dev-refresh",
+          user: {
+            id: "local-dev-user",
+            email: "dev@eventscape.local",
+            app_metadata: {},
+            user_metadata: { full_name: "Development Workspace" },
+            aud: "authenticated",
+            created_at: new Date().toISOString(),
+          } as User,
+        } as Session)
+      : null,
+  );
+  const [roles, setRoles] = useState<AppRole[]>(bypassAuth ? ["organizer"] : []);
+  const [organizations, setOrganizations] = useState<OrgMembership[]>(
+    bypassAuth ? [{ organizationId: "local-dev-org", organizationName: "Development Workspace", isOwner: true, permissions: ["*"] }] : [],
+  );
+  const [activeOrgId, setActiveOrgId] = useState<string | null>(bypassAuth ? "local-dev-org" : null);
   const [activeEventId, setActiveEventIdState] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!bypassAuth);
   const [contextError, setContextError] = useState<string | null>(null);
   const loadContext = useCallback(async (userId: string | undefined) => {
-    if (!userId && !isDevelopmentAccessEnabled()) {
-      setRoles([]);
-      setOrganizations([]);
-      setActiveOrgId(null);
-      setContextError(null);
-      return;
-    }
-
     try {
-      if (isDevelopmentAccessEnabled()) {
-        setRoles(["super_admin", "organizer"]);
-        setOrganizations([
-          {
-            organizationId: "development-workspace",
-            organizationName: "Developer Studio",
-            isOwner: true,
-            permissions: ["*"],
-          },
-        ]);
-        setActiveOrgId((current) => current && current === "development-workspace" ? current : "development-workspace");
-        setContextError(null);
-        return;
-      }
-
       if (!userId) {
         setRoles([]);
         setOrganizations([]);
@@ -124,12 +127,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(async () => {
     try {
+      if (bypassAuth) {
+        setSession({
+          access_token: "local-dev-token",
+          refresh_token: "local-dev-refresh",
+          user: {
+            id: "local-dev-user",
+            email: "dev@eventscape.local",
+            app_metadata: {},
+            user_metadata: { full_name: "Development Workspace" },
+            aud: "authenticated",
+            created_at: new Date().toISOString(),
+          } as User,
+        } as Session);
+        setRoles(["organizer"]);
+        setOrganizations([{ organizationId: "local-dev-org", organizationName: "Development Workspace", isOwner: true, permissions: ["*"] }]);
+        setActiveOrgId("local-dev-org");
+        setContextError(null);
+        setLoading(false);
+        return;
+      }
+
       if (isDevelopmentAccessEnabled()) {
         const { data, error } = await supabase.auth.getSession();
         if (error) throw error;
 
-        const devSession = data.session ?? await ensureDevelopmentSession();
-        if (!devSession) {
+        if (!data.session) {
           setSession(null);
           setRoles([]);
           setOrganizations([]);
@@ -138,8 +161,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           return;
         }
 
-        setSession(devSession);
-        await loadContext(devSession.user.id);
+        setSession(data.session);
+        await loadContext(data.session.user.id);
         return;
       }
 
@@ -157,11 +180,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } finally {
       setLoading(false);
     }
-  }, [loadContext]);
+  }, [bypassAuth, loadContext]);
 
   // Load persisted active event when active org changes
   useEffect(() => {
-    if (isDevelopmentAccessEnabled() || !session?.user?.id || !activeOrgId) { setActiveEventIdState(null); return; }
+    if (bypassAuth || isDevelopmentMode() || activeOrgId === "development-workspace" || !session?.user?.id || !activeOrgId) { setActiveEventIdState(null); return; }
     void supabase
       .from("user_org_prefs")
       .select("active_event_id")
@@ -169,25 +192,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .eq("organization_id", activeOrgId)
       .maybeSingle()
       .then(({ data }) => setActiveEventIdState(data?.active_event_id ?? null));
-  }, [session?.user?.id, activeOrgId]);
+  }, [bypassAuth, session?.user?.id, activeOrgId]);
 
   const setActiveEventId = useCallback(async (id: string | null) => {
     setActiveEventIdState(id);
-    if (isDevelopmentAccessEnabled() || !session?.user?.id || !activeOrgId) return;
+    if (bypassAuth || isDevelopmentMode() || activeOrgId === "development-workspace" || !session?.user?.id || !activeOrgId) return;
     await supabase.from("user_org_prefs").upsert({
       user_id: session.user.id,
       organization_id: activeOrgId,
       active_event_id: id,
     }, { onConflict: "user_id,organization_id" });
-  }, [session?.user?.id, activeOrgId]);
+  }, [bypassAuth, session?.user?.id, activeOrgId]);
 
   useEffect(() => {
-    if (typeof window === "undefined") { setLoading(false); return; }
-    void refresh();
-
-    if (isDevelopmentAccessEnabled()) {
+    if (bypassAuth) {
+      void refresh();
       return;
     }
+
+    if (typeof window === "undefined") { setLoading(false); return; }
+    void refresh();
 
     const { data: sub } = supabase.auth.onAuthStateChange((event, s) => {
       if (event === "SIGNED_IN" || event === "SIGNED_OUT" || event === "USER_UPDATED") {
@@ -196,9 +220,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     });
     return () => sub.subscription.unsubscribe();
-  }, [refresh, loadContext]);
+  }, [bypassAuth, refresh, loadContext]);
 
   const signOut = useCallback(async () => {
+    if (bypassAuth) {
+      setSession(null);
+      setRoles([]);
+      setOrganizations([]);
+      setActiveOrgId(null);
+      setActiveEventIdState(null);
+      setContextError(null);
+      if (typeof window !== "undefined") {
+        window.location.assign("/auth");
+      }
+      return;
+    }
+
     if (typeof window !== "undefined") {
       window.localStorage.setItem(DEV_ACCESS_SIGNED_OUT_KEY, "1");
     }
@@ -214,23 +251,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (typeof window !== "undefined") {
       window.location.assign("/auth");
     }
-  }, []);
+  }, [bypassAuth]);
 
   const value = useMemo<AuthState>(() => {
     const activeOrg = organizations.find((o) => o.organizationId === activeOrgId) ?? null;
-    const hasDevelopmentAccess = isDevelopmentAccessEnabled() && !!session;
+    const hasDevelopmentAccess = bypassAuth || (activeOrgId === "development-workspace" && !!session);
     const isExplicitDeveloperSuperAdmin = hasDevelopmentAccess && isDevelopmentSuperAdminUser(session?.user ?? null);
     const bootstrapMessage = hasDevelopmentAccess ? null : contextError ? "We couldn't load your Studio access." : null;
     const effectiveContextError = hasDevelopmentAccess ? null : contextError;
     const effectiveRoles = hasDevelopmentAccess
       ? Array.from(new Set([
+          ...(bypassAuth ? ["organizer" as AppRole] : []),
           ...(roles.includes("super_admin") || isExplicitDeveloperSuperAdmin ? ["super_admin" as AppRole] : []),
           ...(roles.includes("organizer") || isExplicitDeveloperSuperAdmin ? ["organizer" as AppRole] : []),
         ]))
       : roles;
     const hasRole = (role: AppRole) => hasDevelopmentAccess || effectiveRoles.includes(role);
-    const primaryRole = hasDevelopmentAccess ? "super_admin" : ROLE_PRIORITY.find((r) => effectiveRoles.includes(r)) ?? null;
+    const primaryRole = bypassAuth ? "organizer" : hasDevelopmentAccess ? "super_admin" : ROLE_PRIORITY.find((r) => effectiveRoles.includes(r)) ?? null;
     const hasPermission = (permission: string) => {
+      if (bypassAuth) return true;
       if (hasDevelopmentAccess) return true;
       if (effectiveRoles.includes("super_admin")) return true;
       if (!activeOrg) return false;
@@ -241,24 +280,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loading,
       contextError: effectiveContextError,
       bootstrapMessage,
-      user: session?.user ?? null,
+      user: session?.user ?? (bypassAuth ? ({ id: "local-dev-user", email: "dev@eventscape.local" } as User) : null),
       session,
       roles: effectiveRoles,
       organizations,
       activeOrg,
       activeEventId,
-      isAuthenticated: !!session,
+      isAuthenticated: bypassAuth || !!session,
       hasRole,
-      hasAnyRole: (list) => hasDevelopmentAccess || list.some((r) => effectiveRoles.includes(r)),
+      hasAnyRole: (list) => bypassAuth || hasDevelopmentAccess || list.some((r) => effectiveRoles.includes(r)),
       hasPermission,
       primaryRole,
-      primarySurface: hasDevelopmentAccess ? "studio" : roleToSurface(primaryRole),
+      primarySurface: bypassAuth ? "studio" : hasDevelopmentAccess ? "studio" : roleToSurface(primaryRole),
       setActiveOrgId,
       setActiveEventId,
       refresh,
       signOut,
     };
-  }, [session, roles, organizations, activeOrgId, activeEventId, loading, contextError, refresh, signOut, setActiveEventId]);
+  }, [bypassAuth, session, roles, organizations, activeOrgId, activeEventId, loading, contextError, refresh, signOut, setActiveEventId]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

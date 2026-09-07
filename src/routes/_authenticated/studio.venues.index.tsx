@@ -17,6 +17,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
+import { deleteDevelopmentVenue, getDevelopmentVenue, getDevelopmentVenues, isDevelopmentVenueMode, saveDevelopmentVenue } from "@/lib/development-venue-store";
 
 export const Route = createFileRoute("/_authenticated/studio/venues/")({
   head: () => ({ meta: [{ title: "Venue Directory · EventScape Studio" }] }),
@@ -83,6 +84,7 @@ function VenuesPage() {
     queryKey: ["venues", orgId, showArchived],
     enabled: !!orgId,
     queryFn: async (): Promise<Venue[]> => {
+      if (isDevelopmentVenueMode()) return getDevelopmentVenues(showArchived);
       const q = supabase.from("venues").select("id, name, address_line1, city, state, postal_code, parking_info, utilities_info, notes, archived_at").eq("organization_id", orgId!).order("name");
       const { data, error } = showArchived ? await q : await q.is("archived_at", null);
       if (error) throw error;
@@ -112,6 +114,14 @@ function VenuesPage() {
       notes: editing.notes || null,
     };
 
+    if (isDevelopmentVenueMode()) {
+      saveDevelopmentVenue({ id: editing.id ?? `local-dev-venue-${Date.now()}`, ...payload });
+      toast.success(editing.id ? "Venue updated" : "Venue created");
+      setEditing(null);
+      qc.invalidateQueries({ queryKey: ["venues", orgId] });
+      return;
+    }
+
     const { error } = editing.id
       ? await supabase.from("venues").update(payload).eq("id", editing.id)
       : await supabase.from("venues").insert(payload);
@@ -122,6 +132,12 @@ function VenuesPage() {
   };
 
   const archive = async (v: Venue, restore = false) => {
+    if (isDevelopmentVenueMode()) {
+      saveDevelopmentVenue({ ...v, archived_at: restore ? null : new Date().toISOString() });
+      toast.success(restore ? "Restored" : "Archived");
+      qc.invalidateQueries({ queryKey: ["venues", orgId] });
+      return;
+    }
     const { error } = await supabase.from("venues").update({ archived_at: restore ? null : new Date().toISOString() }).eq("id", v.id);
     if (error) toast.error(error.message);
     else { toast.success(restore ? "Restored" : "Archived"); qc.invalidateQueries({ queryKey: ["venues", orgId] }); }
@@ -129,6 +145,13 @@ function VenuesPage() {
 
   const remove = async (v: Venue) => {
     if (!confirm(`Delete ${v.name}? This cannot be undone.`)) return;
+
+    if (isDevelopmentVenueMode()) {
+      deleteDevelopmentVenue(v.id);
+      toast.success("Deleted");
+      qc.invalidateQueries({ queryKey: ["venues", orgId] });
+      return;
+    }
 
     const { error } = await supabase.from("venues").delete().eq("id", v.id);
     if (error) toast.error(error.message);
@@ -250,6 +273,7 @@ function VenueDetailSheet({ orgId, venueId, onClose }: { orgId: string | null | 
     queryKey: ["venue", venueId],
     enabled: !!venueId,
     queryFn: async () => {
+      if (isDevelopmentVenueMode()) return getDevelopmentVenue(venueId!);
       const { data, error } = await supabase.from("venues").select("*").eq("id", venueId!).maybeSingle();
       if (error) throw error;
       return data;
@@ -260,6 +284,7 @@ function VenueDetailSheet({ orgId, venueId, onClose }: { orgId: string | null | 
     queryKey: ["venue-maps", venueId],
     enabled: !!venueId,
     queryFn: async () => {
+      if (isDevelopmentVenueMode()) return [] as VenueMap[];
       const { data, error } = await supabase.from("venue_maps").select("*").eq("venue_id", venueId!).order("sort_order");
       if (error) throw error;
       return data;
@@ -270,6 +295,7 @@ function VenueDetailSheet({ orgId, venueId, onClose }: { orgId: string | null | 
     queryKey: ["venue-layouts", venueId],
     enabled: !!venueId,
     queryFn: async () => {
+      if (isDevelopmentVenueMode()) return [] as LayoutTemplateRow[];
       const { data, error } = await supabase.from("layout_templates").select("id, name, description, is_default").eq("venue_id", venueId!).order("name");
       if (error) throw error;
       return data;
@@ -280,6 +306,7 @@ function VenueDetailSheet({ orgId, venueId, onClose }: { orgId: string | null | 
     queryKey: ["venue-docs", venueId],
     enabled: !!venueId,
     queryFn: async () => {
+      if (isDevelopmentVenueMode()) return [] as VenueDocumentRow[];
       const { data, error } = await supabase.from("venue_documents").select("*").eq("venue_id", venueId!).order("created_at", { ascending: false });
       if (error) throw error;
       return data;
@@ -290,6 +317,11 @@ function VenueDetailSheet({ orgId, venueId, onClose }: { orgId: string | null | 
     const name = requestName("Map name (e.g. Main Hall, Parking):", `Map ${maps.length + 1}`).trim();
     if (!name || !venueId) return;
 
+    if (isDevelopmentVenueMode()) {
+      toast.success("Maps are available after connecting a data source");
+      return;
+    }
+
     const { error } = await supabase.from("venue_maps").insert({ venue_id: venueId, name });
     if (error) toast.error(error.message);
     else { toast.success("Map added"); qc.invalidateQueries({ queryKey: ["venue-maps", venueId] }); }
@@ -298,6 +330,11 @@ function VenueDetailSheet({ orgId, venueId, onClose }: { orgId: string | null | 
   const addTemplate = async () => {
     const name = requestName("Template name (e.g. Holiday Layout):", `Template ${templates.length + 1}`).trim();
     if (!name || !venueId) return;
+
+    if (isDevelopmentVenueMode()) {
+      toast.success("Templates are available after connecting a data source");
+      return;
+    }
 
     const { error } = await supabase.from("layout_templates").insert({ venue_id: venueId, name });
     if (error) toast.error(error.message);

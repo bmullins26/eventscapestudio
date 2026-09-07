@@ -7,7 +7,11 @@ import { StatCard } from "@/components/shared/stat-card";
 import { QuickActionCard } from "@/components/shared/quick-action-card";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
-import { CalendarDays, ClipboardCheck, Map, DollarSign, Heart, Store, Megaphone, Plus, MapPin, Users, AlertTriangle, Mail, Sparkles } from "lucide-react";
+import { CalendarDays, ClipboardCheck, Map, DollarSign, Heart, Store, Megaphone, Plus, MapPin, Users, AlertTriangle, Mail, Sparkles, RefreshCw } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { isDevelopmentMode } from "@/lib/development-access";
+import { getDevelopmentEvents } from "@/lib/development-event-store";
+import { getDevelopmentApplications, getDevelopmentPayments } from "@/lib/development-workflow-store";
 
 export const Route = createFileRoute("/_authenticated/studio/")({
   component: StudioDashboard,
@@ -17,11 +21,14 @@ function StudioDashboard() {
   const { user, activeOrg, activeEventId, setActiveEventId } = useAuth();
   const orgId = activeOrg?.organizationId;
 
-  const { data: events = [] } = useQuery({
+  const { data: events = [], isError: eventsError, refetch: refetchEvents } = useQuery({
     queryKey: ["dash-events", orgId],
     enabled: !!orgId,
+    retry: false,
     queryFn: async () => {
-      const { data } = await supabase.from("events").select("id, name, starts_at, status").eq("organization_id", orgId!).eq("is_template", false).neq("status", "archived").order("starts_at", { ascending: false });
+      if (isDevelopmentMode()) return getDevelopmentEvents().filter((event) => event.organization_id === orgId);
+      const { data, error } = await supabase.from("events").select("id, name, starts_at, status").eq("organization_id", orgId!).eq("is_template", false).neq("status", "archived").order("starts_at", { ascending: false });
+      if (error) throw error;
       return data ?? [];
     },
   });
@@ -29,10 +36,36 @@ function StudioDashboard() {
   const eventId = activeEventId ?? events[0]?.id ?? null;
   const activeEvent = events.find((e) => e.id === eventId);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError: dashboardError, refetch: refetchDashboard } = useQuery({
     queryKey: ["studio-dashboard", orgId, eventId],
     enabled: !!orgId,
+    retry: false,
     queryFn: async () => {
+      if (isDevelopmentMode()) {
+        const apps = getDevelopmentApplications(orgId ?? "development-workspace", eventId);
+        const payments = getDevelopmentPayments(orgId ?? "development-workspace", eventId);
+        return {
+          apps: apps.map((app) => ({
+            id: app.id,
+            status: app.status,
+            payment_amount: app.payment_amount,
+            entry_method: app.entry_method,
+            event_id: app.event_id,
+            vendor_profile_id: app.vendor_profile_id,
+            organization_id: app.organization_id,
+          })),
+          payments: payments.map((payment) => ({
+            amount: payment.amount,
+            status: payment.status,
+            event_id: payment.event_id,
+            organization_id: payment.organization_id,
+          })),
+          booths: [],
+          sponsors: [],
+          vendors: [],
+          pendingInvites: [],
+        };
+      }
       const [ap, pa, bo, sp, ov, invites] = await Promise.all([
         eventId
           ? supabase.from("applications").select("id, status, payment_amount, entry_method").eq("event_id", eventId)
@@ -47,6 +80,8 @@ function StudioDashboard() {
         supabase.from("organization_vendors").select("id, account_status").eq("organization_id", orgId!),
         supabase.from("vendor_invitations").select("id").eq("organization_id", orgId!).eq("status", "pending"),
       ]);
+      const failed = [ap, pa, bo, sp, ov, invites].find((result) => result.error);
+      if (failed?.error) throw failed.error;
       return {
         apps: ap.data ?? [],
         payments: pa.data ?? [],
@@ -87,10 +122,19 @@ function StudioDashboard() {
 
       {activeEvent && <p className="text-sm text-muted-foreground">Viewing stats for <strong className="text-foreground">{activeEvent.name}</strong></p>}
 
+      {(eventsError || dashboardError) && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+          <span>Studio data is temporarily unavailable. Empty counts are hidden until the connection recovers.</span>
+          <Button variant="outline" size="sm" onClick={() => { void refetchEvents(); void refetchDashboard(); }}>
+            <RefreshCw className="mr-2 h-3.5 w-3.5" /> Retry
+          </Button>
+        </div>
+      )}
+
       <section>
         <h2 className="mb-4 font-display text-lg font-semibold">At a glance</h2>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-          <StatCard label="Upcoming Events" value={events.length} icon={CalendarDays} tone="primary" />
+          <StatCard label="Upcoming Events" value={eventsError ? "—" : events.length} icon={CalendarDays} tone="primary" />
           <StatCard label="Booths Sold" value={boothsSold} icon={Map} tone="success" />
           <StatCard label="Booths Available" value={boothsAvailable} icon={Map} tone="default" />
           <StatCard label="Sponsors" value={data?.sponsors.length ?? 0} icon={Heart} tone="primary" />

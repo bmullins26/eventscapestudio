@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { CalendarDays, Plus, MoreHorizontal, Copy, BookmarkPlus, Archive, ArchiveRestore, LayoutTemplate, Pencil, Trash2, Map, PanelsTopLeft } from "lucide-react";
@@ -23,6 +23,9 @@ import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
+import { getDevelopmentEvents, isDevelopmentEventMode, saveDevelopmentEvent } from "@/lib/development-event-store";
+import { getDevelopmentVenues } from "@/lib/development-venue-store";
+import { deleteDevelopmentEvent, getDevelopmentEvent } from "@/lib/development-event-store";
 
 export const Route = createFileRoute("/_authenticated/studio/events")({
   head: () => ({
@@ -31,8 +34,15 @@ export const Route = createFileRoute("/_authenticated/studio/events")({
       { name: "description", content: "All events, drafts, archives, and templates for your organization." },
     ],
   }),
-  component: EventLibraryPage,
+  component: EventsRoute,
 });
+
+function EventsRoute() {
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const isEventsIndex = pathname === "/studio/events" || pathname === "/studio/events/";
+  if (!isEventsIndex) return <Outlet />;
+  return <EventLibraryPage />;
+}
 
 type EventRow = {
   id: string;
@@ -49,6 +59,7 @@ type VenueOption = { id: string; name: string; archived_at?: string | null };
 const DEV_VENUES_STORAGE_PREFIX = "eventscape-dev-venues:";
 
 function readDevelopmentVenues(orgId: string | null | undefined): VenueOption[] {
+  if (isDevelopmentEventMode()) return getDevelopmentVenues(false);
   if (!orgId || typeof window === "undefined") return [];
   try {
     const raw = window.localStorage.getItem(`${DEV_VENUES_STORAGE_PREFIX}${orgId}`);
@@ -91,6 +102,7 @@ function EventLibraryPage() {
     queryKey: ["events-venues-select", activeOrg?.organizationId],
     enabled: !!activeOrg?.organizationId,
     queryFn: async () => {
+      if (isDevelopmentEventMode()) return readDevelopmentVenues(activeOrg?.organizationId);
       const { data, error } = await supabase
         .from("venues")
         .select("id, name")
@@ -110,15 +122,13 @@ function EventLibraryPage() {
     },
   });
 
-  const selectableVenues = useMemo(
-    () => venues.filter((venue) => isUuid(venue.id)),
-    [venues],
-  );
+  const selectableVenues = useMemo(() => venues.filter((venue) => isDevelopmentEventMode() || isUuid(venue.id)), [venues]);
 
   const { data: events = [], isLoading } = useQuery({
     queryKey: ["studio-events", activeOrg?.organizationId],
     enabled: !!activeOrg?.organizationId,
     queryFn: async (): Promise<EventRow[]> => {
+      if (isDevelopmentEventMode()) return getDevelopmentEvents().filter((event) => event.organization_id === activeOrg!.organizationId);
       const { data, error } = await supabase
         .from("events")
         .select("id, name, status, starts_at, ends_at, is_template, venue_id")
@@ -169,6 +179,13 @@ function EventLibraryPage() {
   };
 
   const setStatus = async (row: EventRow, status: "draft" | "archived") => {
+    if (isDevelopmentEventMode()) {
+      const event = getDevelopmentEvent(row.id);
+      if (event) saveDevelopmentEvent({ ...event, status });
+      toast.success("Updated");
+      qc.invalidateQueries({ queryKey: ["studio-events", activeOrg?.organizationId] });
+      return;
+    }
     const { error } = await supabase.from("events").update({ status }).eq("id", row.id);
     if (error) { toast.error(error.message); return; }
     toast.success("Updated");
@@ -255,7 +272,7 @@ function EventLibraryPage() {
               </Select>
               {selectableVenues.length === 0 && (
                 <p className="text-xs text-muted-foreground">
-                  No synced venues available for event creation yet. Create or sync a venue in the database first.
+                  No venues available for event creation yet. Create a venue first.
                 </p>
               )}
             </div>
@@ -267,14 +284,35 @@ function EventLibraryPage() {
           </div>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setCreating(false)} disabled={busy}>Cancel</Button>
-            <Button disabled={busy || !isUuid(newEvent.venueId) || !newEvent.name.trim()} onClick={async () => {
+            <Button disabled={busy || (!isDevelopmentEventMode() && !isUuid(newEvent.venueId)) || !newEvent.name.trim()} onClick={async () => {
               if (!activeOrg) return;
-              if (!isUuid(newEvent.venueId)) {
+              if (!isDevelopmentEventMode() && !isUuid(newEvent.venueId)) {
                 toast.error("Select a synced venue before creating an event.");
                 return;
               }
               setBusy(true);
               try {
+                if (isDevelopmentEventMode()) {
+                  saveDevelopmentEvent({
+                    id: `local-dev-event-${Date.now()}`,
+                    organization_id: activeOrg.organizationId,
+                    name: newEvent.name.trim(),
+                    description: null,
+                    status: "draft",
+                    starts_at: newEvent.startsAt || null,
+                    ends_at: newEvent.endsAt || null,
+                    is_template: false,
+                    venue_id: newEvent.venueId || null,
+                    applications_open: false,
+                    is_public: false,
+                    slug: null,
+                  });
+                  toast.success("Event created");
+                  setCreating(false);
+                  setNewEvent({ venueId: "", name: "", startsAt: "", endsAt: "" });
+                  qc.invalidateQueries({ queryKey: ["studio-events", activeOrg.organizationId] });
+                  return;
+                }
                 await createFromTpl({ data: {
                   organizationId: activeOrg.organizationId,
                   venueId: newEvent.venueId,
@@ -316,6 +354,8 @@ function EventList({
   onRestore: (r: EventRow) => void;
   onOpen: (r: EventRow) => void;
 }) {
+  const navigate = useNavigate();
+
   if (loading) {
     return <p className="text-sm text-muted-foreground">Loading…</p>;
   }
@@ -350,19 +390,15 @@ function EventList({
                 <MoreHorizontal className="h-4 w-4" />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
+            <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
               <DropdownMenuItem onClick={() => onOpen(r)}><Pencil className="mr-2 h-4 w-4" /> Edit</DropdownMenuItem>
               {!r.is_template && r.venue_id ? (
                 <>
-                  <DropdownMenuItem asChild>
-                    <Link to="/studio/events/$eventId/workspace-sdk" params={{ eventId: r.id }}>
-                      <PanelsTopLeft className="mr-2 h-4 w-4" /> Open workspace
-                    </Link>
+                  <DropdownMenuItem onClick={() => navigate({ to: "/studio/events/$eventId/workspace-sdk", params: { eventId: r.id } })}>
+                    <PanelsTopLeft className="mr-2 h-4 w-4" /> Open workspace
                   </DropdownMenuItem>
-                  <DropdownMenuItem asChild>
-                    <Link to="/studio/events/$eventId/venue" params={{ eventId: r.id }}>
-                      <Map className="mr-2 h-4 w-4" /> Venue map
-                    </Link>
+                  <DropdownMenuItem onClick={() => navigate({ to: "/studio/events/$eventId/venue", params: { eventId: r.id } })}>
+                    <Map className="mr-2 h-4 w-4" /> Venue map
                   </DropdownMenuItem>
                 </>
               ) : null}
@@ -413,6 +449,23 @@ function EditEventSheet({ target, venues, onClose, onSaved }: {
   useEffect(() => {
     if (!target) { setForm(null); return; }
     let cancelled = false;
+    if (isDevelopmentEventMode()) {
+      const data = getDevelopmentEvent(target.id);
+      if (data) {
+        setForm({
+          name: data.name,
+          description: data.description ?? "",
+          status: data.status,
+          starts_at: data.starts_at ? data.starts_at.slice(0, 10) : "",
+          ends_at: data.ends_at ? data.ends_at.slice(0, 10) : "",
+          venue_id: data.venue_id ?? "",
+          applications_open: data.applications_open,
+          is_public: data.is_public,
+          slug: data.slug ?? "",
+        });
+      }
+      return () => { cancelled = true; };
+    }
     void supabase.from("events").select("name, description, status, starts_at, ends_at, venue_id, applications_open, is_public, slug").eq("id", target.id).maybeSingle().then(({ data }) => {
       if (cancelled || !data) return;
       setForm({
@@ -437,6 +490,22 @@ function EditEventSheet({ target, venues, onClose, onSaved }: {
     if (form.is_public && !/^[a-z0-9-]+$/.test(form.slug)) { toast.error("Slug must be lowercase letters, numbers, or dashes"); return; }
     setBusy(true);
     try {
+      if (isDevelopmentEventMode()) {
+        const current = getDevelopmentEvent(target.id);
+        if (!current) throw new Error("Event not found");
+        saveDevelopmentEvent({
+          ...current,
+          ...form,
+          description: form.description || null,
+          starts_at: form.starts_at || null,
+          ends_at: form.ends_at || null,
+          venue_id: form.venue_id || null,
+          slug: form.slug || null,
+        });
+        toast.success("Event updated");
+        onSaved();
+        return;
+      }
       await updateFn({ data: {
         eventId: target.id,
         patch: {
@@ -462,6 +531,13 @@ function EditEventSheet({ target, venues, onClose, onSaved }: {
     if (!target) return;
     setBusy(true);
     try {
+      if (isDevelopmentEventMode()) {
+        deleteDevelopmentEvent(target.id);
+        toast.success("Event deleted");
+        setConfirmDelete(false);
+        onSaved();
+        return;
+      }
       await deleteFn({ data: { eventId: target.id } });
       toast.success("Event deleted");
       setConfirmDelete(false);

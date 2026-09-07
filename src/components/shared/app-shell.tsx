@@ -133,6 +133,25 @@ export function AppShell({ variant, title, sections, children }: AppShellProps) 
             <LogOut className="h-4 w-4" />
           </Button>
         </header>
+        <nav className="flex gap-1 overflow-x-auto border-b border-border/60 bg-background px-3 py-2 lg:hidden" aria-label={`${title} navigation`}>
+          {visibleSections.flatMap((section) => section.items).map((item) => {
+            const Icon = item.icon;
+            const active = pathname === item.to || pathname.startsWith(item.to + "/");
+            return (
+              <Link
+                key={item.to}
+                to={item.to}
+                className={cn(
+                  "flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs transition",
+                  active ? "bg-primary-soft font-medium text-primary-deep" : "text-muted-foreground hover:bg-secondary hover:text-foreground",
+                )}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                {item.label}
+              </Link>
+            );
+          })}
+        </nav>
         <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-8 sm:px-6 lg:px-10">{children}</main>
       </div>
     </div>
