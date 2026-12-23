@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { Brand } from "@/components/shared/brand";
@@ -28,9 +28,11 @@ function VendorPickPage() {
   const [vendorName, setVendorName] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
+  const [ready, setReady] = useState(false);
+  useEffect(() => { setReady(true); }, []);
 
   const payload = useMemo(() => {
-    if (!isDevelopmentMode() || typeof window === "undefined") return null;
+    if (!ready || !isDevelopmentMode() || typeof window === "undefined") return null;
     const event = getDevelopmentEvent(eventId);
     if (!event) return null;
     const layout = ensureDevelopmentEventLayout({
@@ -39,7 +41,11 @@ function VendorPickPage() {
       eventName: event.name,
     });
     return { event, state: fromLayout(layout.elements, layout.settings) };
-  }, [eventId, tick]);
+  }, [eventId, tick, ready]);
+
+  if (!ready) {
+    return <div className="min-h-screen bg-background p-8 text-center text-sm text-muted-foreground">Loading map…</div>;
+  }
 
   if (!isDevelopmentMode()) {
     return (

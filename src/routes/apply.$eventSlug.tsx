@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
@@ -89,8 +89,31 @@ export const Route = createFileRoute("/apply/$eventSlug")({
 
 function ApplyPage() {
   const loaderData = Route.useLoaderData();
+  const [ready, setReady] = useState(false);
+  const [returningVendorId, setReturningVendorId] = useState<string | null>(null);
+  const [lookingUp, setLookingUp] = useState(false);
+  const [form, setForm] = useState({
+    business_name: "",
+    contact_name: "",
+    email: "",
+    phone: "",
+    website: "",
+    business_description: "",
+    product_categories: "",
+    booth_size: "",
+    needs_electricity: false,
+    bringing_products: "",
+    special_requests: "",
+    sponsor_interest: false,
+    volunteer_interest: false,
+    payment_amount: "",
+  });
+  const [submitted, setSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { setReady(true); }, []);
   const localEvent = (() => {
-    if (loaderData.event || !isDevelopmentMode() || typeof window === "undefined") return null;
+    if (!ready || loaderData.event || !isDevelopmentMode() || typeof window === "undefined") return null;
     const match = getDevelopmentEvents().find((item) => item.slug === loaderData.slug && item.is_public && item.applications_open);
     if (!match) return null;
     return {
@@ -104,6 +127,9 @@ function ApplyPage() {
     };
   })();
   const event = loaderData.event ?? localEvent;
+  if (!ready && !loaderData.event) {
+    return <div className="min-h-screen flex items-center justify-center text-sm text-muted-foreground">Loading application…</div>;
+  }
   if (!event) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center p-8 text-center">
@@ -112,30 +138,6 @@ function ApplyPage() {
       </div>
     );
   }
-  const [returningVendorId, setReturningVendorId] = useState<string | null>(null);
-  const [lookingUp, setLookingUp] = useState(false);
-  const [form, setForm] = useState({
-    // Vendor Profile fields (Organization Intake)
-    business_name: "",
-    contact_name: "",
-    email: "",
-    phone: "",
-    website: "",
-    business_description: "",
-    product_categories: "",
-    // Event-specific fields
-    booth_size: "",
-    needs_electricity: false,
-    bringing_products: "",
-    special_requests: "",
-    sponsor_interest: false,
-    volunteer_interest: false,
-    payment_amount: "",
-  });
-  const [submitted, setSubmitted] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
   const runLookup = async () => {
     if (!form.email.trim()) return;
     setLookingUp(true);
