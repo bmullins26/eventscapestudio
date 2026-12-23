@@ -16,6 +16,7 @@ import {
   ensureDevelopmentEventLayout,
   saveDevelopmentEventWorkspace,
 } from "@/lib/event-layout-store";
+import { ensureJccChristmasDemo } from "@/lib/jcc-christmas-demo";
 
 type BoothStatus = "available" | "reserved" | "paid" | "pending" | "sponsor" | "unavailable";
 
@@ -29,6 +30,7 @@ function dbStatusToSdk(status: string | null | undefined, vendorProfileId?: stri
 }
 
 function getLocalWorkspace(eventId: string) {
+  ensureJccChristmasDemo();
   const event = getDevelopmentEvent(eventId);
   const venue = getDevelopmentVenue(event?.venue_id ?? "") ?? { id: event?.venue_id ?? "local-dev-venue", name: "Development Venue" };
   const layout = ensureDevelopmentEventLayout({

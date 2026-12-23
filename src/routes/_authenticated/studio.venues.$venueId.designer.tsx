@@ -8,6 +8,7 @@ import WorkspaceApp, {
   type WorkspaceSaveState,
 } from "@/components/venue-workspace-sdk/App";
 import { isDevelopmentMode } from "@/lib/development-access";
+import { ensureJccChristmasDemo } from "@/lib/jcc-christmas-demo";
 import { getVenueLayout, saveVenueLayout } from "@/lib/venue-designer.functions";
 import { fromLayout, toLayout } from "@/lib/workspace-adapter";
 
@@ -69,6 +70,7 @@ function writeDevLayoutToStorage(venueId: string, layout: DesignerLayout) {
 }
 
 function getDevDesignerPayload(venueId: string): DesignerPayload {
+  ensureJccChristmasDemo();
   const venue = readDevVenueFromStorage(venueId) ?? {
     id: venueId,
     name: "Venue",
