@@ -8,6 +8,7 @@ import WorkspaceApp, {
   type WorkspaceSaveState,
 } from "@/components/venue-workspace-sdk/App";
 import { isDevelopmentMode } from "@/lib/development-access";
+import { ensureJccChristmasDemo } from "@/lib/jcc-christmas-demo";
 import { getVenueLayout, saveVenueLayout } from "@/lib/venue-designer.functions";
 import { fromLayout, toLayout } from "@/lib/workspace-adapter";
 
@@ -69,6 +70,7 @@ function writeDevLayoutToStorage(venueId: string, layout: DesignerLayout) {
 }
 
 function getDevDesignerPayload(venueId: string): DesignerPayload {
+  ensureJccChristmasDemo();
   const venue = readDevVenueFromStorage(venueId) ?? {
     id: venueId,
     name: "Venue",
@@ -115,7 +117,7 @@ function VenueDesignerPage() {
   const qc = useQueryClient();
   const save = useServerFn(saveVenueLayout);
 
-  const { booths, objects, background, canvas } = useMemo(
+  const { booths, objects, background, canvas, rooms, defaultRoom, roomLayoutVersion } = useMemo(
     () => fromLayout(data.layout?.elements ?? [], data.layout?.settings ?? {}),
     [data.layout],
   );
@@ -127,6 +129,9 @@ function VenueDesignerPage() {
         objects: state.objects,
         background: state.background,
         canvas: state.canvas,
+        rooms: state.rooms,
+        defaultRoom: state.defaultRoom,
+        roomLayoutVersion: state.roomLayoutVersion,
       });
 
       if (isDevelopmentMode() || !isUuid(venueId)) {
@@ -164,6 +169,9 @@ function VenueDesignerPage() {
     objects,
     initialBackground: background,
     initialCanvas: canvas,
+    initialRooms: rooms,
+    defaultRoom,
+    roomLayoutVersion,
     workspaceMode: "blank",
     layers: [],
     onSave,

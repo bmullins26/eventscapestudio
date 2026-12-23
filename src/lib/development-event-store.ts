@@ -1,4 +1,5 @@
 import { isDevelopmentMode } from "@/lib/development-access";
+import { ensureJccChristmasDemo } from "@/lib/jcc-christmas-demo";
 
 export type DevelopmentEvent = {
   id: string;
@@ -19,6 +20,7 @@ const STORAGE_KEY = "eventscape-dev-events:local-dev-org";
 
 function read(): DevelopmentEvent[] {
   if (typeof window === "undefined") return [];
+  ensureJccChristmasDemo();
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     return raw ? JSON.parse(raw) as DevelopmentEvent[] : [];

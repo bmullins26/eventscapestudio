@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
@@ -10,6 +10,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Brand } from "@/components/shared/brand";
+import { isDevelopmentMode } from "@/lib/development-access";
+import { getDevelopmentEvents } from "@/lib/development-event-store";
+import { saveDevelopmentApplication } from "@/lib/development-workflow-store";
 
 // Public event fetcher — uses anon key + narrow public policy
 const getPublicEvent = createServerFn({ method: "GET" })
@@ -60,9 +63,13 @@ const lookupVendor = createServerFn({ method: "POST" })
 
 export const Route = createFileRoute("/apply/$eventSlug")({
   loader: async ({ params }) => {
-    const ev = await getPublicEvent({ data: { slug: params.eventSlug } });
-    if (!ev) throw notFound();
-    return { event: ev };
+    try {
+      const ev = await getPublicEvent({ data: { slug: params.eventSlug } });
+      if (ev) return { event: ev, slug: params.eventSlug };
+    } catch {
+      // Local development can still resolve events from browser storage.
+    }
+    return { event: null, slug: params.eventSlug };
   },
   errorComponent: ({ error }) => <div className="p-10 text-center">{error.message}</div>,
   notFoundComponent: () => (
@@ -72,7 +79,7 @@ export const Route = createFileRoute("/apply/$eventSlug")({
     </div>
   ),
   head: ({ loaderData }) => ({
-    meta: loaderData ? [
+    meta: loaderData?.event ? [
       { title: `Apply · ${loaderData.event.name}` },
       { name: "description", content: `Submit a vendor application to ${loaderData.event.name}.` },
     ] : [],
@@ -81,11 +88,11 @@ export const Route = createFileRoute("/apply/$eventSlug")({
 });
 
 function ApplyPage() {
-  const { event } = Route.useLoaderData();
+  const loaderData = Route.useLoaderData();
+  const [ready, setReady] = useState(false);
   const [returningVendorId, setReturningVendorId] = useState<string | null>(null);
   const [lookingUp, setLookingUp] = useState(false);
   const [form, setForm] = useState({
-    // Vendor Profile fields (Organization Intake)
     business_name: "",
     contact_name: "",
     email: "",
@@ -93,7 +100,6 @@ function ApplyPage() {
     website: "",
     business_description: "",
     product_categories: "",
-    // Event-specific fields
     booth_size: "",
     needs_electricity: false,
     bringing_products: "",
@@ -105,7 +111,33 @@ function ApplyPage() {
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
+  useEffect(() => { setReady(true); }, []);
+  const localEvent = (() => {
+    if (!ready || loaderData.event || !isDevelopmentMode() || typeof window === "undefined") return null;
+    const match = getDevelopmentEvents().find((item) => item.slug === loaderData.slug && item.is_public && item.applications_open);
+    if (!match) return null;
+    return {
+      id: match.id,
+      organization_id: match.organization_id,
+      name: match.name,
+      description: match.description,
+      starts_at: match.starts_at,
+      ends_at: match.ends_at,
+      slug: match.slug,
+    };
+  })();
+  const event = loaderData.event ?? localEvent;
+  if (!ready && !loaderData.event) {
+    return <div className="min-h-screen flex items-center justify-center text-sm text-muted-foreground">Loading application…</div>;
+  }
+  if (!event) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center p-8 text-center">
+        <h1 className="font-display text-2xl">Event not found</h1>
+        <p className="text-muted-foreground mt-2">This event isn't accepting applications right now.</p>
+      </div>
+    );
+  }
   const runLookup = async () => {
     if (!form.email.trim()) return;
     setLookingUp(true);
@@ -138,6 +170,32 @@ function ApplyPage() {
     if (!form.business_name.trim()) { setError("Business name is required"); return; }
     setSubmitting(true);
     try {
+      if (isDevelopmentMode()) {
+        saveDevelopmentApplication({
+          id: `local-app-${Date.now()}`,
+          organization_id: event.organization_id,
+          event_id: event.id,
+          vendor_profile_id: `local-vendor-${Date.now()}`,
+          status: "pending",
+          entry_method: "public_form",
+          business_name: form.business_name.trim(),
+          contact_name: form.contact_name || null,
+          applicant_email: form.email || null,
+          applicant_phone: form.phone || null,
+          products_sold: form.bringing_products || null,
+          size_requested: form.booth_size || null,
+          requested_location: null,
+          needs_electricity: form.needs_electricity,
+          special_requests: form.special_requests || null,
+          payment_amount: form.payment_amount ? Number(form.payment_amount) : null,
+          notes: null,
+          internal_notes: null,
+          assigned_booth_id: null,
+          applied_at: new Date().toISOString(),
+        });
+        setSubmitted(true);
+        return;
+      }
       const categories = form.product_categories.split(",").map((s) => s.trim()).filter(Boolean);
       let vendorProfileId = returningVendorId;
 

@@ -3,6 +3,7 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import type { LucideIcon } from "lucide-react";
 import { LogOut } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
+import { isDevelopmentMode } from "@/lib/development-access";
 import { Brand } from "@/components/shared/brand";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -53,6 +54,13 @@ export function AppShell({ variant, title, sections, children }: AppShellProps) 
             <span className={cn("text-[10px] font-semibold uppercase tracking-[0.24em]", VARIANT_ACCENT[variant])}>
               {title}
             </span>
+          </div>
+        )}
+        {isDevelopmentMode() && (
+          <div className="mt-3 grid grid-cols-3 gap-1 rounded-lg bg-secondary/60 p-1 text-[11px]">
+            <Link to="/studio" className={cn("rounded-md px-2 py-1.5 text-center", variant === "studio" ? "bg-background font-medium" : "text-muted-foreground")}>Studio</Link>
+            <Link to="/portal" className={cn("rounded-md px-2 py-1.5 text-center", variant === "portal" ? "bg-background font-medium" : "text-muted-foreground")}>Vendor</Link>
+            <Link to="/admin" className={cn("rounded-md px-2 py-1.5 text-center", variant === "admin" ? "bg-background font-medium" : "text-muted-foreground")}>Admin</Link>
           </div>
         )}
         {activeOrg && variant === "studio" && (
@@ -133,6 +141,14 @@ export function AppShell({ variant, title, sections, children }: AppShellProps) 
             <LogOut className="h-4 w-4" />
           </Button>
         </header>
+        {isDevelopmentMode() && (
+          <div className="flex gap-1 border-b border-border/60 bg-background px-3 py-2 lg:hidden">
+            <Link to="/studio" className={cn("rounded-lg px-2.5 py-1.5 text-xs", variant === "studio" ? "bg-primary-soft font-medium text-primary-deep" : "text-muted-foreground")}>Studio</Link>
+            <Link to="/portal" className={cn("rounded-lg px-2.5 py-1.5 text-xs", variant === "portal" ? "bg-primary-soft font-medium text-primary-deep" : "text-muted-foreground")}>Vendor</Link>
+            <Link to="/admin" className={cn("rounded-lg px-2.5 py-1.5 text-xs", variant === "admin" ? "bg-primary-soft font-medium text-primary-deep" : "text-muted-foreground")}>Admin</Link>
+            <span className="ml-auto self-center text-[10px] text-muted-foreground">Test mode</span>
+          </div>
+        )}
         <nav className="flex gap-1 overflow-x-auto border-b border-border/60 bg-background px-3 py-2 lg:hidden" aria-label={`${title} navigation`}>
           {visibleSections.flatMap((section) => section.items).map((item) => {
             const Icon = item.icon;

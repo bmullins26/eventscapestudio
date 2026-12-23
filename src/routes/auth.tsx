@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { testPinLogin } from "@/lib/test-auth.functions";
-import { isDevelopmentAccessEnabled } from "@/lib/development-access";
+import { isDevelopmentAccessEnabled, isDevelopmentMode } from "@/lib/development-access";
 
 const SHOW_TEST_PIN_LOGIN = (import.meta.env.VITE_TEST_PIN_LOGIN_ENABLED ?? "").toString().toLowerCase() === "true";
 
@@ -42,6 +42,10 @@ function AuthPage() {
   // If already signed in, skip the auth page.
   useEffect(() => {
     let cancelled = false;
+    if (isDevelopmentMode()) {
+      navigate({ to: "/studio", replace: true });
+      return;
+    }
 
     supabase.auth.getUser().then(({ data }) => {
       if (!cancelled && data.user) navigate({ to: "/app", replace: true });

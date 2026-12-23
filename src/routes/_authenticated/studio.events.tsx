@@ -26,6 +26,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { getDevelopmentEvents, isDevelopmentEventMode, saveDevelopmentEvent } from "@/lib/development-event-store";
 import { getDevelopmentVenues } from "@/lib/development-venue-store";
 import { deleteDevelopmentEvent, getDevelopmentEvent } from "@/lib/development-event-store";
+import { deleteDevelopmentEventLayout, snapshotVenueLayoutForEvent } from "@/lib/event-layout-store";
 
 export const Route = createFileRoute("/_authenticated/studio/events")({
   head: () => ({
@@ -293,8 +294,10 @@ function EventLibraryPage() {
               setBusy(true);
               try {
                 if (isDevelopmentEventMode()) {
+                  const eventId = `local-dev-event-${Date.now()}`;
+                  const slug = `${newEvent.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "").slice(0, 40) || "event"}-${Date.now().toString(36)}`;
                   saveDevelopmentEvent({
-                    id: `local-dev-event-${Date.now()}`,
+                    id: eventId,
                     organization_id: activeOrg.organizationId,
                     name: newEvent.name.trim(),
                     description: null,
@@ -303,9 +306,14 @@ function EventLibraryPage() {
                     ends_at: newEvent.endsAt || null,
                     is_template: false,
                     venue_id: newEvent.venueId || null,
-                    applications_open: false,
-                    is_public: false,
-                    slug: null,
+                    applications_open: true,
+                    is_public: true,
+                    slug,
+                  });
+                  snapshotVenueLayoutForEvent({
+                    eventId,
+                    venueId: newEvent.venueId || null,
+                    eventName: newEvent.name.trim(),
                   });
                   toast.success("Event created");
                   setCreating(false);
@@ -396,6 +404,9 @@ function EventList({
                 <>
                   <DropdownMenuItem onClick={() => navigate({ to: "/studio/events/$eventId/workspace-sdk", params: { eventId: r.id } })}>
                     <PanelsTopLeft className="mr-2 h-4 w-4" /> Open workspace
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => navigate({ to: "/pick/$eventId", params: { eventId: r.id } })}>
+                    <Map className="mr-2 h-4 w-4" /> Vendor map pick
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => navigate({ to: "/studio/events/$eventId/venue", params: { eventId: r.id } })}>
                     <Map className="mr-2 h-4 w-4" /> Venue map
@@ -533,6 +544,7 @@ function EditEventSheet({ target, venues, onClose, onSaved }: {
     try {
       if (isDevelopmentEventMode()) {
         deleteDevelopmentEvent(target.id);
+        deleteDevelopmentEventLayout(target.id);
         toast.success("Event deleted");
         setConfirmDelete(false);
         onSaved();

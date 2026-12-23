@@ -16,6 +16,7 @@ import { Route as AuthRouteImport } from './routes/auth'
 import { Route as AboutRouteImport } from './routes/about'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as PickEventIdRouteImport } from './routes/pick.$eventId'
 import { Route as AuthCallbackRouteImport } from './routes/auth.callback'
 import { Route as ApplyEventSlugRouteImport } from './routes/apply.$eventSlug'
 import { Route as AuthenticatedStudioRouteImport } from './routes/_authenticated/studio'
@@ -89,6 +90,11 @@ const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PickEventIdRoute = PickEventIdRouteImport.update({
+  id: '/pick/$eventId',
+  path: '/pick/$eventId',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthCallbackRoute = AuthCallbackRouteImport.update({
@@ -336,6 +342,7 @@ export interface FileRoutesByFullPath {
   '/studio': typeof AuthenticatedStudioRouteWithChildren
   '/apply/$eventSlug': typeof ApplyEventSlugRoute
   '/auth/callback': typeof AuthCallbackRoute
+  '/pick/$eventId': typeof PickEventIdRoute
   '/admin/analytics': typeof AuthenticatedAdminAnalyticsRoute
   '/admin/logs': typeof AuthenticatedAdminLogsRoute
   '/admin/organizations': typeof AuthenticatedAdminOrganizationsRoute
@@ -381,6 +388,7 @@ export interface FileRoutesByTo {
   '/app': typeof AuthenticatedAppRoute
   '/apply/$eventSlug': typeof ApplyEventSlugRoute
   '/auth/callback': typeof AuthCallbackRoute
+  '/pick/$eventId': typeof PickEventIdRoute
   '/admin/analytics': typeof AuthenticatedAdminAnalyticsRoute
   '/admin/logs': typeof AuthenticatedAdminLogsRoute
   '/admin/organizations': typeof AuthenticatedAdminOrganizationsRoute
@@ -430,6 +438,7 @@ export interface FileRoutesById {
   '/_authenticated/studio': typeof AuthenticatedStudioRouteWithChildren
   '/apply/$eventSlug': typeof ApplyEventSlugRoute
   '/auth/callback': typeof AuthCallbackRoute
+  '/pick/$eventId': typeof PickEventIdRoute
   '/_authenticated/admin/analytics': typeof AuthenticatedAdminAnalyticsRoute
   '/_authenticated/admin/logs': typeof AuthenticatedAdminLogsRoute
   '/_authenticated/admin/organizations': typeof AuthenticatedAdminOrganizationsRoute
@@ -480,6 +489,7 @@ export interface FileRouteTypes {
     | '/studio'
     | '/apply/$eventSlug'
     | '/auth/callback'
+    | '/pick/$eventId'
     | '/admin/analytics'
     | '/admin/logs'
     | '/admin/organizations'
@@ -525,6 +535,7 @@ export interface FileRouteTypes {
     | '/app'
     | '/apply/$eventSlug'
     | '/auth/callback'
+    | '/pick/$eventId'
     | '/admin/analytics'
     | '/admin/logs'
     | '/admin/organizations'
@@ -573,6 +584,7 @@ export interface FileRouteTypes {
     | '/_authenticated/studio'
     | '/apply/$eventSlug'
     | '/auth/callback'
+    | '/pick/$eventId'
     | '/_authenticated/admin/analytics'
     | '/_authenticated/admin/logs'
     | '/_authenticated/admin/organizations'
@@ -618,6 +630,7 @@ export interface RootRouteChildren {
   FeaturesRoute: typeof FeaturesRoute
   PricingRoute: typeof PricingRoute
   ApplyEventSlugRoute: typeof ApplyEventSlugRoute
+  PickEventIdRoute: typeof PickEventIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -669,6 +682,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/pick/$eventId': {
+      id: '/pick/$eventId'
+      path: '/pick/$eventId'
+      fullPath: '/pick/$eventId'
+      preLoaderRoute: typeof PickEventIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/auth/callback': {
@@ -1113,6 +1133,7 @@ const rootRouteChildren: RootRouteChildren = {
   FeaturesRoute: FeaturesRoute,
   PricingRoute: PricingRoute,
   ApplyEventSlugRoute: ApplyEventSlugRoute,
+  PickEventIdRoute: PickEventIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

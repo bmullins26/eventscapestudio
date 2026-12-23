@@ -30,6 +30,9 @@ export type WorkspaceSaveState = {
   objects: PlacedObj[];
   background: { url: string; x: number; y: number; w: number; h: number; opacity: number; locked: boolean; label: string; rotation?: number } | null;
   canvas?: { w: number; h: number };
+  rooms?: Array<{ id: string; name: string }>;
+  defaultRoom?: string;
+  roomLayoutVersion?: number;
 };
 export type WorkspaceCtx = {
   venueName: string;
@@ -42,6 +45,10 @@ export type WorkspaceCtx = {
   initialBackground?: WorkspaceSaveState["background"];
   /** Initial world canvas dimensions (world units). Optional; defaults to 1110├ù560. */
   initialCanvas?: { w: number; h: number };
+  /** Optional room tabs. Absent on venues and shows that are a single floor. */
+  initialRooms?: Array<{ id: string; name: string }>;
+  defaultRoom?: string;
+  roomLayoutVersion?: number;
   /** Blank is production default; examples must opt in explicitly. */
   workspaceMode?: WorkspaceMode;
   /** Read-only demo mode ΓÇö disables save/publish. */
@@ -77,7 +84,7 @@ function useBreakpoint() {
     window.addEventListener("resize", fn);
     return () => window.removeEventListener("resize", fn);
   }, []);
-  return { isMobile: w < 768, isTablet: w >= 768 && w < 1100, isDesktop: w >= 1100 };
+  return { isMobile: w < 768, isTablet: w >= 768 && w < 1280, isDesktop: w >= 1280 };
 }
 
 // ΓöÇΓöÇΓöÇ Types ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
@@ -108,7 +115,9 @@ type Tool =
   | "furn_cocktail" | "furn_banquet"
   | "furn_folding_chair" | "furn_banquet_chair" | "furn_ceremony_chair" | "furn_bar_stool"
   | "furn_display_table" | "furn_display_rack" | "furn_display_shelf" | "furn_podium"
-  | "furn_couch" | "furn_bench" | "furn_picnic";
+  | "furn_couch" | "furn_bench" | "furn_picnic"
+  // Building features (non-rentable)
+  | "door" | "double_door" | "ramp" | "hallway" | "area";
 type Sheet = "objects" | "layers" | "inspector" | null;
 
 interface Booth {
@@ -123,6 +132,9 @@ interface Booth {
   rotation?: number;
   locked?: boolean;
   notes?: string;
+  checked_in?: boolean;
+  checked_in_at?: string | null;
+  roomId?: string;
 }
 
 
@@ -138,26 +150,53 @@ export interface PlacedObj {
       // Furniture (non-rentable)
       | "furn_table4" | "furn_banquet" | "furn_folding_chair" | "furn_banquet_chair"
       | "furn_ceremony_chair" | "furn_bar_stool" | "furn_display_table" | "furn_display_rack"
-      | "furn_display_shelf" | "furn_podium" | "furn_couch";
+      | "furn_display_shelf" | "furn_podium" | "furn_couch"
+      | "door" | "double_door" | "ramp" | "hallway" | "area";
   x: number; y: number; w: number; h: number; label?: string;
   rotation?: number;
   locked?: boolean;
   notes?: string;
   tags?: string[];
-  /** Furniture flag ΓÇö drives inspector variant. Rental Options are Booths, not PlacedObj. */
+  groupId?: string;
+  roomId?: string;
+  /** Furniture flag — drives inspector variant. Rental Options are Booths, not PlacedObj. */
   furniture?: boolean;
 }
 
 
 // ΓöÇΓöÇΓöÇ Constants ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 const STATUS_COLORS: Record<BoothStatus, { fill: string; stroke: string; label: string }> = {
-  available:   { fill: "#E8F5E9", stroke: "#2E7D32", label: "Available" },
-  reserved:    { fill: "#E3F0FF", stroke: "#1565C0", label: "Reserved" },
-  paid:        { fill: "#E8F5E9", stroke: "#1B5E20", label: "Paid" },
-  pending:     { fill: "#FFF8E1", stroke: "#E65100", label: "Pending" },
-  sponsor:     { fill: "#F3E8FF", stroke: "#6A1B9A", label: "Sponsor" },
-  unavailable: { fill: "#EEEEEE", stroke: "#9E9E9E", label: "Unavailable" },
+  available:   { fill: "#E7F0E4", stroke: "#5E8A62", label: "Available" },
+  reserved:    { fill: "#F6E6E4", stroke: "#B56B6B", label: "Reserved" },
+  paid:        { fill: "#DCEBDD", stroke: "#3F6B48", label: "Paid" },
+  pending:     { fill: "#F8EED9", stroke: "#B8863A", label: "Pending" },
+  sponsor:     { fill: "#EFE4F2", stroke: "#8A5A8E", label: "Sponsor" },
+  unavailable: { fill: "#E8E4DE", stroke: "#8A847C", label: "Unavailable" },
 };
+
+const LAYER_DEFS: Array<{ id: string; name: string; color: string; kinds?: string[] }> = [
+  { id: "background", name: "Background", color: "#C4B8A5" },
+  { id: "rentable", name: "Rentable spaces", color: "#B56B6B" },
+  { id: "structures", name: "Structures", color: "#8A7A68", kinds: ["building", "stage", "pavilion", "tent", "ticket_booth", "info_booth"] },
+  { id: "roads", name: "Roads & walkways", color: "#5C5852", kinds: ["road", "service_road", "walkway", "emergency_lane", "parking", "fence"] },
+  { id: "landscape", name: "Landscape", color: "#5E8A62", kinds: ["tree", "oak_tree", "pine_tree", "shrub", "flower_bed"] },
+  { id: "utilities", name: "Utilities", color: "#C4A035", kinds: ["electrical", "generator", "water_hookup", "sewer"] },
+  { id: "amenities", name: "Amenities", color: "#6A8A9A", kinds: ["restroom", "atm", "trash", "food_truck"] },
+  { id: "features", name: "Building features", color: "#8A6A58", kinds: ["door", "double_door", "ramp", "hallway", "area"] },
+  { id: "furniture", name: "Furniture", color: "#A67C52", kinds: ["table6", "table8", "tableRound", "chair", "cocktail_table", "bench", "picnic_table", "furn_table4", "furn_banquet", "furn_folding_chair", "furn_banquet_chair", "furn_ceremony_chair", "furn_bar_stool", "furn_display_table", "furn_display_rack", "furn_display_shelf", "furn_podium", "furn_couch"] },
+  { id: "other", name: "Other", color: "#8A847C" },
+];
+
+function layerIdForPlaced(kind: string): string {
+  for (const layer of LAYER_DEFS) {
+    if (layer.kinds?.includes(kind)) return layer.id;
+  }
+  return "other";
+}
+
+function rectsTouch(a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }, pad = 8) {
+  return a.x - pad < b.x + b.w && a.x + a.w + pad > b.x && a.y - pad < b.y + b.h && a.y + a.h + pad > b.y;
+}
 
 const CANOPY_COLORS: Record<string, { top: string; mid: string }> = {
   "Produce":  { top: "#1B6B1B", mid: "#256325" },
@@ -250,6 +289,7 @@ const OBJ_CATEGORIES = [
   { label:"Utilities",  items:["Electrical Panel","Generator","Water Hookup","Sewer Access"] },
   { label:"Landscape",  items:["Oak Tree","Pine Tree","Shrub","Flower Bed"] },
   { label:"Amenities",  items:["Restroom","ATM","Trash Station"] },
+  { label:"Building Features", items:["Door","Double Door","Ramp","Hallway","Non-rental Area"] },
 ];
 
 
@@ -275,12 +315,20 @@ function ShrubSVG({ cx, cy }: { cx:number; cy:number }) {
   );
 }
 function BuildingSVG({ x, y, w, h, label }: { x:number; y:number; w:number; h:number; label:string }) {
+  const cols = Math.max(2, Math.floor((w - 12) / 14));
+  const rows = Math.max(1, Math.floor((h - 18) / 12));
   return (
     <g pointerEvents="none">
-      <rect x={x+3} y={y+3} width={w} height={h} fill="#000" opacity="0.2" rx="3"/>
-      <rect x={x} y={y} width={w} height={h} fill="#D4CEC8" stroke="#A09A94" strokeWidth="1" rx="3"/>
-      <rect x={x+5} y={y+5} width={w-10} height={h-10} fill="#C8C2BC" stroke="#8A8480" strokeWidth="0.8" rx="1"/>
-      <text x={x+w/2} y={y+h/2+2} textAnchor="middle" fill="#4A4040" fontSize="7" fontWeight="600" fontFamily="Inter,sans-serif">{label}</text>
+      <rect x={x+3} y={y+4} width={w} height={h} fill="#3A3228" opacity="0.16" rx="3"/>
+      <rect x={x} y={y} width={w} height={h} fill="#E7DFD2" stroke="#8A7A68" strokeWidth="1.2" rx="3"/>
+      <rect x={x} y={y} width={w} height={Math.max(8, h*0.18)} fill="#C4B09A" rx="3"/>
+      {Array.from({ length: rows }).map((_, r) =>
+        Array.from({ length: cols }).map((_, c) => (
+          <rect key={`${r}-${c}`} x={x + 8 + c * 14} y={y + h * 0.28 + r * 12} width="8" height="7" rx="0.8" fill="#8AA0AE" opacity="0.85"/>
+        )),
+      )}
+      <rect x={x + w/2 - 6} y={y + h - 12} width="12" height="12" fill="#8A6240" rx="1"/>
+      <text x={x+w/2} y={y+h*0.2} textAnchor="middle" fill="#4A4040" fontSize="7" fontWeight="700" fontFamily="Inter,sans-serif">{label}</text>
     </g>
   );
 }
@@ -630,9 +678,9 @@ function CocktailTableSVG({ x, y, w, h }: { x:number; y:number; w:number; h:numb
 // Every rental variant renders through this component so status color, selection,
 // utilities, price, and vendor labels stay consistent across booth/table/food-truck.
 function BoothShape({
-  booth, isSel, isPrimary, onPointerDownBody, onPointerDownHandle,
+  booth, isSel, isPrimary, isDragging, onPointerDownBody, onPointerDownHandle,
 }: {
-  booth: Booth; isSel: boolean; isPrimary: boolean;
+  booth: Booth; isSel: boolean; isPrimary: boolean; isDragging?: boolean;
   onPointerDownBody: (e: React.PointerEvent, id: string) => void;
   onPointerDownHandle: (e: React.PointerEvent, id: string, handle: string) => void;
 }) {
@@ -643,28 +691,26 @@ function BoothShape({
   const cx = x + w/2, cy = y + h/2;
   const round = variant === "round_table";
   const strokeColor = isSel ? "#3B82F6" : sc.stroke;
-  const strokeW = isSel ? 2.5 : 1.4;
+  const strokeW = isSel ? 2.8 : 2;
   const idLabel = vendor && vendor.length ? (vendor.length>16?vendor.slice(0,15)+"...":vendor) : id;
+  const floor = status === "unavailable" ? "#D9D3CB" : "#F7F1E6";
 
-  // Shared status-colored reservable frame ΓÇö communicates "rentable" for every variant.
   const frame = round ? (
     <ellipse cx={cx} cy={cy} rx={w/2} ry={h/2}
-      fill={status==="unavailable"?"#D0CCC8":sc.fill}
+      fill={floor}
       stroke={strokeColor} strokeWidth={strokeW}
-      strokeDasharray={status==="available" ? "4 3" : undefined}
       onPointerDown={(e)=>onPointerDownBody(e, id)}/>
   ) : (
-    <rect x={x} y={y} width={w} height={h} rx="3"
-      fill={status==="unavailable"?"#D0CCC8":sc.fill}
+    <rect x={x} y={y} width={w} height={h} rx="4"
+      fill={floor}
       stroke={strokeColor} strokeWidth={strokeW}
-      strokeDasharray={status==="available" ? "4 3" : undefined}
       onPointerDown={(e)=>onPointerDownBody(e, id)}/>
   );
 
-  // Variant-specific inner glyph (visual difference only ΓÇö behavior is identical).
   let glyph: React.ReactNode = null;
   if (variant === "standard_booth") {
-    const cH = Math.max(10, Math.round(h * 0.33));
+    const cH = Math.max(12, Math.round(h * 0.34));
+    const scallops = Math.max(3, Math.round(w / 12));
     glyph = (
       <g pointerEvents="none">
         <defs>
@@ -673,51 +719,53 @@ function BoothShape({
             <stop offset="100%" stopColor={cp.mid}/>
           </linearGradient>
         </defs>
-        <rect x={x} y={y} width={w} height={cH} fill={`url(#c-${id})`} rx="3"/>
-        <text x={cx} y={y+cH*0.72} textAnchor="middle" fill="white"
-          fontSize={Math.min(10, cH*0.7)} fontWeight="700" fontFamily="Inter,sans-serif"
-          style={{filter:"drop-shadow(0 1px 1px rgba(0,0,0,0.6))"}}>{id}</text>
+        <rect x={x+3} y={y+cH} width={w-6} height={h-cH-4} fill="#EFE6D6" rx="1"/>
+        <rect x={x+w*0.18} y={y+h*0.58} width={w*0.64} height={Math.max(5, h*0.16)} rx="1" fill="#C4A07A" stroke="#8A6240" strokeWidth="0.6"/>
+        <rect x={x} y={y} width={w} height={cH} fill={`url(#c-${id})`} rx="4"/>
+        {Array.from({ length: scallops }).map((_, i) => {
+          const sx = x + ((i + 0.5) * w) / scallops;
+          return <ellipse key={i} cx={sx} cy={y + cH} rx={w / scallops / 2} ry={Math.max(2.2, h * 0.045)} fill={cp.mid} />;
+        })}
+        <rect x={x} y={y} width={w} height={3} fill="#000" opacity="0.12" rx="4"/>
+        <text x={cx} y={y+cH*0.62} textAnchor="middle" fill="white"
+          fontSize={Math.min(10, cH*0.62)} fontWeight="700" fontFamily="Inter,sans-serif"
+          style={{filter:"drop-shadow(0 1px 1px rgba(0,0,0,0.55))"}}>{id}</text>
       </g>
     );
   } else if (variant === "table_6ft" || variant === "table_8ft") {
     const label = variant === "table_6ft" ? "6ft" : "8ft";
     glyph = (
       <g pointerEvents="none">
-        <rect x={x+3} y={y+3} width={w-6} height={h-6} rx="2"
-          fill="#C69A6B" stroke="#7A4E28" strokeWidth="0.8" opacity="0.95"/>
-        <line x1={x+w*0.5} y1={y+4} x2={x+w*0.5} y2={y+h-4} stroke="#8A5A30" strokeWidth="0.5" opacity="0.5"/>
+        <rect x={x+4} y={y+3} width={w-8} height={h-6} rx="2"
+          fill="#D7B48A" stroke="#8A6240" strokeWidth="0.8"/>
+        <rect x={x+6} y={y+5} width={w-12} height={h-10} rx="1" fill="#E7C9A4" opacity="0.7"/>
+        <line x1={x+w*0.5} y1={y+5} x2={x+w*0.5} y2={y+h-5} stroke="#8A5A30" strokeWidth="0.5" opacity="0.45"/>
         <text x={cx} y={cy+2.5} textAnchor="middle" fill="#3B2210"
-          fontSize={Math.min(9, h*0.45)} fontWeight="700" fontFamily="Inter,sans-serif">{label}</text>
+          fontSize={Math.min(9, h*0.45)} fontWeight="700" fontFamily="Inter,sans-serif">{id || label}</text>
       </g>
     );
   } else if (variant === "round_table") {
     const r = Math.min(w,h)/2;
     glyph = (
       <g pointerEvents="none">
-        <circle cx={cx} cy={cy} r={r*0.78} fill="#C69A6B" stroke="#7A4E28" strokeWidth="0.8"/>
-        <circle cx={cx} cy={cy} r={r*0.14} fill="#5A3A1E" opacity="0.6"/>
+        <circle cx={cx} cy={cy} r={r*0.78} fill="#D7B48A" stroke="#8A6240" strokeWidth="0.8"/>
+        <circle cx={cx} cy={cy} r={r*0.58} fill="#E7C9A4" opacity="0.65"/>
+        <circle cx={cx} cy={cy} r={r*0.12} fill="#5A3A1E" opacity="0.55"/>
         <text x={cx} y={cy+2.5} textAnchor="middle" fill="#3B2210"
-          fontSize={Math.min(8, r*0.5)} fontWeight="700" fontFamily="Inter,sans-serif">60in</text>
+          fontSize={Math.min(8, r*0.42)} fontWeight="700" fontFamily="Inter,sans-serif">{id}</text>
       </g>
     );
   } else if (variant === "food_truck_space") {
-    // Parking-style striped stall for a food truck.
-    const stripes = 6;
     glyph = (
       <g pointerEvents="none">
-        {Array.from({length: stripes}).map((_,i)=>(
-          <line key={i}
-            x1={x + (w * (i+1))/(stripes+1)} y1={y+4}
-            x2={x + (w * (i+1))/(stripes+1)} y2={y+h-4}
-            stroke={sc.stroke} strokeWidth="0.6" opacity="0.35"/>
-        ))}
-        <rect x={x+w*0.18} y={y+h*0.28} width={w*0.64} height={h*0.44} rx="2"
-          fill="#F5F1E6" stroke="#8A6510" strokeWidth="1"/>
-        <rect x={x+w*0.18} y={y+h*0.28} width={w*0.16} height={h*0.44} fill="#8A1A1A" rx="2"/>
-        <circle cx={x+w*0.30} cy={y+h*0.75} r={Math.min(4, h*0.09)} fill="#1F1F22"/>
-        <circle cx={x+w*0.70} cy={y+h*0.75} r={Math.min(4, h*0.09)} fill="#1F1F22"/>
-        <text x={cx} y={cy+2.5} textAnchor="middle" fill="#3B2210"
-          fontSize={Math.min(10, h*0.22)} fontWeight="800" fontFamily="Inter,sans-serif" letterSpacing="1">FOOD TRUCK</text>
+        <rect x={x+4} y={y+4} width={w-8} height={h-8} rx="3" fill="#E8E0D2" stroke="#8A847C" strokeWidth="0.8" strokeDasharray="5 3"/>
+        <rect x={x+w*0.16} y={y+h*0.30} width={w*0.68} height={h*0.38} rx="2" fill="#F4EFE4" stroke="#8A6240" strokeWidth="1"/>
+        <rect x={x+w*0.16} y={y+h*0.30} width={w*0.18} height={h*0.38} fill="#B85A4A" rx="2"/>
+        <rect x={x+w*0.40} y={y+h*0.36} width={w*0.34} height={h*0.16} fill="#2C3338" rx="1"/>
+        <circle cx={x+w*0.30} cy={y+h*0.72} r={Math.min(4, h*0.08)} fill="#2A2A2A"/>
+        <circle cx={x+w*0.70} cy={y+h*0.72} r={Math.min(4, h*0.08)} fill="#2A2A2A"/>
+        <text x={cx} y={y+h*0.22} textAnchor="middle" fill="#5C5348"
+          fontSize={Math.min(9, h*0.16)} fontWeight="800" fontFamily="Inter,sans-serif" letterSpacing="1">TRUCK</text>
       </g>
     );
   }
@@ -728,13 +776,22 @@ function BoothShape({
   return (
     <g
       style={{cursor: isSel ? "move" : "pointer"}}
-      transform={rot ? `rotate(${rot} ${cx} ${cy})` : undefined}
+      transform={`${rot ? `rotate(${rot} ${cx} ${cy})` : ""}${isDragging ? ` translate(0 -4)` : ""}`.trim() || undefined}
+      opacity={isDragging ? 0.92 : 1}
     >
-      {!round && <rect x={x+3} y={y+3} width={w} height={h} fill="#000" opacity="0.18" rx="3" pointerEvents="none"/>}
+      {!round && <rect x={x+2.5} y={y+(isDragging ? 8 : 3)} width={w} height={h} fill="#3A3228" opacity={isDragging ? 0.28 : 0.16} rx="4" pointerEvents="none"/>}
       {frame}
       {glyph}
-      {premium && !round && <polygon points={`${x+w-14},${y} ${x+w},${y} ${x+w},${y+14}`} fill="#F59E0B" opacity="0.9" pointerEvents="none"/>}
-      {status!=="available" && !round && <rect x={x} y={y} width={4} height={h} fill={sc.stroke} rx="2" opacity="0.85" pointerEvents="none"/>}
+      {!round && <rect x={x} y={y} width={w} height={h} rx="4" fill={sc.stroke} opacity={status === "available" ? 0.04 : 0.12} pointerEvents="none"/>}
+      {premium && !round && <polygon points={`${x+w-14},${y} ${x+w},${y} ${x+w},${y+14}`} fill="#C4A035" opacity="0.95" pointerEvents="none"/>}
+      {booth.checked_in && (
+        <g pointerEvents="none">
+          <circle cx={x+w-8} cy={y+8} r="6" fill="#5E8A62" stroke="#F7F1E6" strokeWidth="1"/>
+          <path d={`M${x+w-11} ${y+8} l2 2 4-4`} fill="none" stroke="#fff" strokeWidth="1.3"/>
+        </g>
+      )}
+      <rect x={x+3} y={y+3} width={Math.min(w-6, 46)} height="9" rx="2" fill={sc.stroke} opacity="0.92" pointerEvents="none"/>
+      <text x={x+6} y={y+10} fill="#fff" fontSize="6.2" fontWeight="700" fontFamily="Inter,sans-serif" pointerEvents="none">{sc.label}</text>
       <text x={x} y={footerY} fill={sc.stroke} fontSize={Math.max(6.5, Math.min(9, w*0.12))} fontFamily="Inter,sans-serif" fontWeight="700" pointerEvents="none">
         {idLabel}
       </text>
@@ -803,8 +860,147 @@ function CanvasChrome({ showGrid, worldW, worldH }: { showGrid: boolean; worldW:
   );
 }
 
-function PlacedObjSVG({ o, isSel, onPointerDownBody, onPointerDownHandle }: {
-  o: PlacedObj; isSel: boolean;
+function fitLabel(text: string, w: number, h: number) {
+  const size = Math.max(7, Math.min(11, Math.min(w / Math.max(text.length * 0.62, 1), h * 0.42)));
+  return size;
+}
+
+function DoorSVG({ x, y, w, h, label, double }: { x:number; y:number; w:number; h:number; label:string; double:boolean }) {
+  const horizontal = w >= h;
+  const ink = "#3F3A36";
+  const leaf = "#F7F1E6";
+  const swing = Math.max(8, Math.min(horizontal ? h * 0.85 : w * 0.85, horizontal ? w / (double ? 2.4 : 1.6) : h / (double ? 2.4 : 1.6)));
+  const labelSize = fitLabel(label, w, Math.max(10, h));
+  return (
+    <g pointerEvents="none">
+      <rect x={x} y={y} width={w} height={h} rx={2} fill="#FBF7F0" stroke="#C4B8A5" strokeWidth={0.8}/>
+      {horizontal ? (
+        <>
+          <line x1={x+2} y1={y+3} x2={x+w-2} y2={y+3} stroke={ink} strokeWidth={1.6}/>
+          {double ? (
+            <>
+              <line x1={x+w/2} y1={y+3} x2={x+w/2-swing} y2={y+3+swing} stroke={ink} strokeWidth={1.4}/>
+              <line x1={x+w/2} y1={y+3} x2={x+w/2+swing} y2={y+3+swing} stroke={ink} strokeWidth={1.4}/>
+              <path d={`M ${x+w/2-swing} ${y+3+swing} A ${swing} ${swing} 0 0 1 ${x+w/2} ${y+3}`} fill="none" stroke="#8A7A68" strokeWidth={0.9}/>
+              <path d={`M ${x+w/2+swing} ${y+3+swing} A ${swing} ${swing} 0 0 0 ${x+w/2} ${y+3}`} fill="none" stroke="#8A7A68" strokeWidth={0.9}/>
+            </>
+          ) : (
+            <>
+              <line x1={x+4} y1={y+3} x2={x+4} y2={y+3+swing} stroke={ink} strokeWidth={1.4}/>
+              <path d={`M ${x+4} ${y+3+swing} A ${swing} ${swing} 0 0 0 ${x+4+swing} ${y+3}`} fill={leaf} stroke="#8A7A68" strokeWidth={0.9}/>
+            </>
+          )}
+        </>
+      ) : (
+        <>
+          <line x1={x+3} y1={y+2} x2={x+3} y2={y+h-2} stroke={ink} strokeWidth={1.6}/>
+          {double ? (
+            <>
+              <line x1={x+3} y1={y+h/2} x2={x+3+swing} y2={y+h/2-swing} stroke={ink} strokeWidth={1.4}/>
+              <line x1={x+3} y1={y+h/2} x2={x+3+swing} y2={y+h/2+swing} stroke={ink} strokeWidth={1.4}/>
+              <path d={`M ${x+3+swing} ${y+h/2-swing} A ${swing} ${swing} 0 0 0 ${x+3} ${y+h/2}`} fill="none" stroke="#8A7A68" strokeWidth={0.9}/>
+              <path d={`M ${x+3+swing} ${y+h/2+swing} A ${swing} ${swing} 0 0 1 ${x+3} ${y+h/2}`} fill="none" stroke="#8A7A68" strokeWidth={0.9}/>
+            </>
+          ) : (
+            <>
+              <line x1={x+3} y1={y+4} x2={x+3+swing} y2={y+4} stroke={ink} strokeWidth={1.4}/>
+              <path d={`M ${x+3+swing} ${y+4} A ${swing} ${swing} 0 0 1 ${x+3} ${y+4+swing}`} fill={leaf} stroke="#8A7A68" strokeWidth={0.9}/>
+            </>
+          )}
+        </>
+      )}
+      <text x={x+w/2} y={h < 34 ? y+h-2 : y+h-4} textAnchor="middle" fill="#2C2825" fontSize={labelSize} fontWeight="700" fontFamily="Inter,sans-serif">{label}</text>
+    </g>
+  );
+}
+
+function RampSVG({ x, y, w, h, label }: { x:number; y:number; w:number; h:number; label:string }) {
+  const horizontal = w >= h;
+  const steps = 5;
+  return (
+    <g pointerEvents="none">
+      <rect x={x} y={y} width={w} height={h} rx={2} fill="#E7E1D6" stroke="#8A7A68" strokeWidth={0.9}/>
+      {horizontal ? (
+        <>
+          <polygon points={`${x+2},${y+h-2} ${x+w-2},${y+2} ${x+w-2},${y+h-2}`} fill="#D9CBB8"/>
+          {Array.from({ length: steps }).map((_, i) => {
+            const t = (i + 1) / (steps + 1);
+            const sx = x + 4 + (w - 8) * t;
+            return <line key={i} x1={sx} y1={y+h-3} x2={sx + 6} y2={y+4} stroke="#8A7A68" strokeWidth={0.8}/>;
+          })}
+          <path d={`M ${x+8} ${y+h/2} L ${x+w-10} ${y+h/2}`} stroke="#5C534C" strokeWidth={1} markerEnd="none"/>
+          <polygon points={`${x+w-12},${y+h/2-3} ${x+w-6},${y+h/2} ${x+w-12},${y+h/2+3}`} fill="#5C534C"/>
+        </>
+      ) : (
+        <>
+          <polygon points={`${x+2},${y+h-2} ${x+w-2},${y+2} ${x+2},${y+2}`} fill="#D9CBB8"/>
+          {Array.from({ length: steps }).map((_, i) => {
+            const t = (i + 1) / (steps + 1);
+            const sy = y + 4 + (h - 8) * t;
+            return <line key={i} x1={x+3} y1={sy} x2={x+w-3} y2={sy - 5} stroke="#8A7A68" strokeWidth={0.8}/>;
+          })}
+        </>
+      )}
+      <text x={x+w/2} y={y+h/2+3} textAnchor="middle" fill="#2C2825" fontSize={fitLabel(label, w, h)} fontWeight="700" fontFamily="Inter,sans-serif">{label}</text>
+    </g>
+  );
+}
+
+function HallwaySVG({ x, y, w, h, label }: { x:number; y:number; w:number; h:number; label:string }) {
+  const horizontal = w >= h;
+  return (
+    <g pointerEvents="none">
+      <rect x={x} y={y} width={w} height={h} rx={2} fill="#F3EDE3" stroke="#8A7A68" strokeWidth={0.9}/>
+      {horizontal ? (
+        <>
+          <line x1={x+2} y1={y+3} x2={x+w-2} y2={y+3} stroke="#5C534C" strokeWidth={1.6}/>
+          <line x1={x+2} y1={y+h-3} x2={x+w-2} y2={y+h-3} stroke="#5C534C" strokeWidth={1.6}/>
+          <line x1={x+6} y1={y+h/2} x2={x+w-6} y2={y+h/2} stroke="#C4B8A5" strokeWidth={1} strokeDasharray="4 3"/>
+        </>
+      ) : (
+        <>
+          <line x1={x+3} y1={y+2} x2={x+3} y2={y+h-2} stroke="#5C534C" strokeWidth={1.6}/>
+          <line x1={x+w-3} y1={y+2} x2={x+w-3} y2={y+h-2} stroke="#5C534C" strokeWidth={1.6}/>
+          <line x1={x+w/2} y1={y+6} x2={x+w/2} y2={y+h-6} stroke="#C4B8A5" strokeWidth={1} strokeDasharray="4 3"/>
+        </>
+      )}
+      <text
+        x={x+w/2}
+        y={y+h/2+3}
+        textAnchor="middle"
+        fill="#2C2825"
+        fontSize={fitLabel(label, horizontal ? w : h, horizontal ? h : w)}
+        fontWeight="700"
+        fontFamily="Inter,sans-serif"
+        transform={horizontal ? undefined : `rotate(-90 ${x+w/2} ${y+h/2})`}
+      >{label}</text>
+    </g>
+  );
+}
+
+function AreaSVG({ x, y, w, h, label }: { x:number; y:number; w:number; h:number; label:string }) {
+  const words = label.split(" ");
+  const twoLine = label.length > 12 && words.length > 1 && h >= 28;
+  const mid = Math.ceil(words.length / 2);
+  const line1 = twoLine ? words.slice(0, mid).join(" ") : label;
+  const line2 = twoLine ? words.slice(mid).join(" ") : "";
+  const size = fitLabel(twoLine ? line1 : label, w - 6, twoLine ? h / 2 : h);
+  return (
+    <g pointerEvents="none">
+      <rect x={x} y={y} width={w} height={h} rx={4} fill="#F6EFE4" stroke="#B56B6B" strokeWidth={1.1} strokeDasharray="3 2"/>
+      <text x={x+w/2} y={twoLine ? y+h/2-2 : y+h/2+3} textAnchor="middle" fill="#2C2825" fontSize={size} fontWeight="700" fontFamily="Inter,sans-serif">{line1}</text>
+      {twoLine ? (
+        <text x={x+w/2} y={y+h/2+size+1} textAnchor="middle" fill="#2C2825" fontSize={size} fontWeight="700" fontFamily="Inter,sans-serif">{line2}</text>
+      ) : null}
+      {h >= 36 ? (
+        <text x={x+w/2} y={y+h-4} textAnchor="middle" fill="#8A6A58" fontSize={6.5} fontFamily="Inter,sans-serif">Non-rental</text>
+      ) : null}
+    </g>
+  );
+}
+
+function PlacedObjSVG({ o, isSel, isDragging, onPointerDownBody, onPointerDownHandle }: {
+  o: PlacedObj; isSel: boolean; isDragging?: boolean;
   onPointerDownBody: (e: React.PointerEvent, id: string) => void;
   onPointerDownHandle: (e: React.PointerEvent, id: string, h: string) => void;
 }) {
@@ -813,7 +1009,7 @@ function PlacedObjSVG({ o, isSel, onPointerDownBody, onPointerDownHandle }: {
   const cx = o.x + o.w/2, cy = o.y + o.h/2;
   const rot = o.rotation ?? 0;
   return (
-    <g style={{cursor: isSel?"move":"pointer"}} transform={rot ? `rotate(${rot} ${cx} ${cy})` : undefined}>
+    <g style={{cursor: isSel?"move":"pointer"}} opacity={isDragging ? 0.92 : 1} transform={`${rot ? `rotate(${rot} ${cx} ${cy})` : ""}${isDragging ? " translate(0 -4)" : ""}`.trim() || undefined}>
       {/* Invisible hit surface ΓÇö inner glyphs use pointerEvents="none" for perf */}
       <rect
         x={o.x} y={o.y} width={Math.max(o.w, 1)} height={Math.max(o.h, 1)}
@@ -847,12 +1043,41 @@ function PlacedObjSVG({ o, isSel, onPointerDownBody, onPointerDownHandle }: {
           onPointerDown={(e)=>onPointerDownBody(e, o.id)}/>
       )}
       {o.kind === "rect" && (
-        <rect x={o.x} y={o.y} width={o.w} height={o.h} fill="#ffffff10" stroke={stroke} strokeWidth={sw} rx={3}
-          onPointerDown={(e)=>onPointerDownBody(e, o.id)}/>
+        <g onPointerDown={(e)=>onPointerDownBody(e, o.id)}>
+          <rect x={o.x} y={o.y} width={o.w} height={o.h} fill="#ffffff10" stroke={stroke} strokeWidth={sw} rx={3}/>
+          {o.label ? (
+            <text x={o.x+o.w/2} y={o.y+o.h/2+3} textAnchor="middle" fill="#2C2825" fontSize={Math.max(8, Math.min(11, o.h*0.35))} fontFamily="Inter,sans-serif">{o.label}</text>
+          ) : null}
+        </g>
       )}
       {o.kind === "text" && (
-        <text x={o.x} y={o.y+o.h*0.7} fill="#fff" fontSize={Math.max(10, o.h*0.6)} fontFamily="Inter,sans-serif"
+        <text x={o.x} y={o.y+o.h*0.7} fill="#2C2825" fontSize={Math.max(10, o.h*0.6)} fontFamily="Inter,sans-serif"
           onPointerDown={(e)=>onPointerDownBody(e, o.id)}>{o.label ?? "Text"}</text>
+      )}
+      {o.kind === "door" && (
+        <g onPointerDown={(e)=>onPointerDownBody(e, o.id)}>
+          <DoorSVG x={o.x} y={o.y} w={o.w} h={o.h} label={o.label ?? "DOOR"} double={false}/>
+        </g>
+      )}
+      {o.kind === "double_door" && (
+        <g onPointerDown={(e)=>onPointerDownBody(e, o.id)}>
+          <DoorSVG x={o.x} y={o.y} w={o.w} h={o.h} label={o.label ?? "DOORS"} double/>
+        </g>
+      )}
+      {o.kind === "ramp" && (
+        <g onPointerDown={(e)=>onPointerDownBody(e, o.id)}>
+          <RampSVG x={o.x} y={o.y} w={o.w} h={o.h} label={o.label ?? "RAMP"}/>
+        </g>
+      )}
+      {o.kind === "hallway" && (
+        <g onPointerDown={(e)=>onPointerDownBody(e, o.id)}>
+          <HallwaySVG x={o.x} y={o.y} w={o.w} h={o.h} label={o.label ?? "HALL"}/>
+        </g>
+      )}
+      {o.kind === "area" && (
+        <g onPointerDown={(e)=>onPointerDownBody(e, o.id)}>
+          <AreaSVG x={o.x} y={o.y} w={o.w} h={o.h} label={o.label ?? "Area"}/>
+        </g>
       )}
       {o.kind === "road" && (
         <g onPointerDown={(e)=>onPointerDownBody(e, o.id)}>
@@ -898,7 +1123,14 @@ function PlacedObjSVG({ o, isSel, onPointerDownBody, onPointerDownHandle }: {
       {o.kind === "generator" && (<g onPointerDown={(e)=>onPointerDownBody(e, o.id)}><GeneratorSVG x={o.x} y={o.y} w={o.w} h={o.h}/></g>)}
       {o.kind === "water_hookup" && (<g onPointerDown={(e)=>onPointerDownBody(e, o.id)}><WaterHookupSVG x={o.x} y={o.y} w={o.w} h={o.h}/></g>)}
       {o.kind === "sewer" && (<g onPointerDown={(e)=>onPointerDownBody(e, o.id)}><SewerSVG x={o.x} y={o.y} w={o.w} h={o.h}/></g>)}
-      {o.kind === "oak_tree" && (<g onPointerDown={(e)=>onPointerDownBody(e, o.id)}><OakTreeSVG cx={o.x+o.w/2} cy={o.y+o.h/2} r={Math.min(o.w,o.h)/2}/></g>)}
+      {o.kind === "oak_tree" && (
+        <g onPointerDown={(e)=>onPointerDownBody(e, o.id)}>
+          <OakTreeSVG cx={o.x+o.w/2} cy={o.y+o.h/2 - (o.label ? 4 : 0)} r={Math.min(o.w,o.h)/2 * (o.label ? 0.78 : 1)}/>
+          {o.label ? (
+            <text x={o.x+o.w/2} y={o.y+o.h-1} textAnchor="middle" fill="#2C2825" fontSize={8} fontWeight="700" fontFamily="Inter,sans-serif">{o.label}</text>
+          ) : null}
+        </g>
+      )}
       {o.kind === "pine_tree" && (<g onPointerDown={(e)=>onPointerDownBody(e, o.id)}><PineTreeSVG cx={o.x+o.w/2} cy={o.y+o.h/2} r={Math.min(o.w,o.h)/2}/></g>)}
       {o.kind === "shrub" && (<g onPointerDown={(e)=>onPointerDownBody(e, o.id)}><ShrubSVG cx={o.x+o.w/2} cy={o.y+o.h/2}/></g>)}
       {o.kind === "flower_bed" && (<g onPointerDown={(e)=>onPointerDownBody(e, o.id)}><FlowerBedSVG x={o.x} y={o.y} w={o.w} h={o.h}/></g>)}
@@ -996,9 +1228,11 @@ function Toggle({ label, icon:Icon, active, onClick }: { label:string; icon:Reac
 // ΓöÇΓöÇΓöÇ Vendor section (inside Inspector) ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 function VendorInspectorSection({
   booth,
+  booths,
   onPatch,
 }: {
   booth: Booth;
+  booths: Booth[];
   onPatch?: (patch: Partial<Booth>) => void;
 }) {
   const ctx = useWorkspaceCtx();
@@ -1020,25 +1254,27 @@ function VendorInspectorSection({
         <p className="mb-2 text-[12px] font-semibold uppercase tracking-[0.16em] text-slate-500">Vendor</p>
         <div className="rounded-2xl border border-dashed border-red-200 bg-red-50/50 p-4">
           {booth.vendor ? (
-            <div className="flex items-center gap-4">
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-500">
-                <Users size={22} strokeWidth={1.8} />
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-base font-medium text-slate-700">{booth.vendor}</p>
-                <p className="mt-0.5 truncate text-sm text-slate-500">{booth.category || "Unassigned"}</p>
+            <div className="flex flex-col gap-3">
+              <div className="flex items-center gap-3">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-500">
+                  <Users size={22} strokeWidth={1.8} />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-base font-medium text-slate-700">{booth.vendor}</p>
+                  <p className="mt-0.5 truncate text-sm text-slate-500">{booth.category || "Unassigned"}</p>
+                </div>
               </div>
               {canPick && (
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <button
                     onClick={() => setOpen(true)}
-                    className="rounded-xl border border-red-300 bg-white px-4 py-2 text-sm font-medium text-red-600 hover:bg-red-50"
+                    className="min-h-10 flex-1 rounded-xl border border-red-300 bg-white px-4 py-2 text-sm font-medium text-red-600 hover:bg-red-50"
                   >
                     Change
                   </button>
                   <button
                     onClick={clearAssignment}
-                    className="rounded-xl border border-transparent px-4 py-2 text-sm font-medium text-slate-500 hover:bg-slate-100"
+                    className="min-h-10 flex-1 rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-500 hover:bg-slate-100"
                   >
                     Remove
                   </button>
@@ -1046,15 +1282,15 @@ function VendorInspectorSection({
               )}
             </div>
           ) : (
-            <div className="flex items-center justify-between gap-4">
-              <div className="flex items-center gap-4">
+            <div className="flex flex-col gap-3">
+              <div className="flex items-center gap-3">
                 <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-500">
                   <Users size={22} strokeWidth={1.8} />
                 </div>
                 <p className="text-base text-slate-700">No vendor assigned</p>
               </div>
               <button
-                className="rounded-xl border border-red-300 bg-white px-5 py-2.5 text-sm font-medium text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+                className="min-h-11 w-full rounded-xl border border-red-300 bg-white px-5 py-2.5 text-sm font-medium text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
                 disabled={!canPick}
                 onClick={() => {
                   if (!canPick) return;
@@ -1074,6 +1310,19 @@ function VendorInspectorSection({
           organizationId={ctx!.organizationId!}
           currentVendorName={booth.vendor ?? null}
           onSelect={(v) => {
+            if (booth.status === "unavailable") {
+              toast.error("This space is unavailable and cannot be booked.");
+              return;
+            }
+            const taken = booths.find((b) => b.id !== booth.id && b.vendor_profile_id && b.vendor_profile_id === v.vendor_profile_id);
+            if (taken) {
+              toast.error(`${v.business_name} is already assigned to ${taken.id}.`);
+              return;
+            }
+            if (booth.vendor_profile_id && booth.vendor_profile_id !== v.vendor_profile_id) {
+              const ok = typeof window === "undefined" ? true : window.confirm(`${booth.id} is already assigned to ${booth.vendor}. Replace that vendor?`);
+              if (!ok) return;
+            }
             const category = v.categories[0] ?? booth.category ?? null;
             ctx?.onAssignVendor?.(booth.id, {
               vendor_profile_id: v.vendor_profile_id,
@@ -1084,7 +1333,7 @@ function VendorInspectorSection({
               vendor: v.business_name,
               vendor_profile_id: v.vendor_profile_id,
               category: category ?? undefined,
-              status: "reserved",
+              status: booth.status === "paid" ? "paid" : "reserved",
             });
             toast.success(`Assigned ${v.business_name}`);
           }}
@@ -1096,18 +1345,62 @@ function VendorInspectorSection({
 
 
 // ΓöÇΓöÇΓöÇ Inspector ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
-function InspectorContent({
-  booth, count, onPatch, onDelete, onDuplicate,
+function PlacedInspector({
+  object, onPatch, onDelete,
 }: {
-  booth: Booth|null; count: number;
+  object: PlacedObj;
+  onPatch?: (patch: Partial<PlacedObj>) => void;
+  onDelete?: () => void;
+}) {
+  return (
+    <div key={object.id} className="overflow-y-auto px-4 pb-4 pt-2">
+      <div className="rounded-[24px] border border-slate-200 bg-white p-4">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">Venue object</p>
+        <h2 className="mt-1 text-xl font-semibold text-slate-950">{object.label || object.kind.replace(/_/g, " ")}</h2>
+        <p className="mt-1 text-xs text-slate-500">{Math.round(object.w)} × {Math.round(object.h)} · {object.kind}</p>
+        <div className="mt-4 grid grid-cols-2 gap-2">
+          <label className="rounded-2xl bg-slate-50 p-3 text-[10px] uppercase tracking-[0.16em] text-slate-500">X
+            <input defaultValue={object.x} onBlur={(e)=>onPatch?.({ x: Number(e.currentTarget.value) || 0 })} className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900"/>
+          </label>
+          <label className="rounded-2xl bg-slate-50 p-3 text-[10px] uppercase tracking-[0.16em] text-slate-500">Y
+            <input defaultValue={object.y} onBlur={(e)=>onPatch?.({ y: Number(e.currentTarget.value) || 0 })} className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900"/>
+          </label>
+          <label className="rounded-2xl bg-slate-50 p-3 text-[10px] uppercase tracking-[0.16em] text-slate-500">W
+            <input defaultValue={object.w} onBlur={(e)=>onPatch?.({ w: Number(e.currentTarget.value) || 1 })} className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900"/>
+          </label>
+          <label className="rounded-2xl bg-slate-50 p-3 text-[10px] uppercase tracking-[0.16em] text-slate-500">H
+            <input defaultValue={object.h} onBlur={(e)=>onPatch?.({ h: Number(e.currentTarget.value) || 1 })} className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900"/>
+          </label>
+        </div>
+        <label className="mt-3 block rounded-2xl bg-slate-50 p-3 text-[10px] uppercase tracking-[0.16em] text-slate-500">Label
+          <input defaultValue={object.label ?? ""} onBlur={(e)=>onPatch?.({ label: e.currentTarget.value })} className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900"/>
+        </label>
+        <label className="mt-3 block rounded-2xl bg-slate-50 p-3 text-[10px] uppercase tracking-[0.16em] text-slate-500">Notes
+          <textarea defaultValue={object.notes ?? ""} onBlur={(e)=>onPatch?.({ notes: e.currentTarget.value })} rows={3} className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900"/>
+        </label>
+        {object.groupId && <p className="mt-3 text-xs text-slate-500">Grouped with matching path segments. Dragging moves the whole path.</p>}
+        <button onClick={onDelete} className="mt-4 w-full rounded-2xl border border-red-200 bg-white px-4 py-2.5 text-sm font-medium text-red-600">Delete</button>
+      </div>
+    </div>
+  );
+}
+
+function InspectorContent({
+  booth, booths, placed, count, onPatch, onPatchPlaced, onDelete, onDuplicate,
+}: {
+  booth: Booth|null; booths: Booth[]; placed: PlacedObj | null; count: number;
   onPatch?: (patch: Partial<Booth>)=>void;
+  onPatchPlaced?: (patch: Partial<PlacedObj>)=>void;
   onDelete?: ()=>void;
   onDuplicate?: ()=>void;
 }) {
+  if (!booth && placed) {
+    return <PlacedInspector object={placed} onPatch={onPatchPlaced} onDelete={onDelete} />;
+  }
   if (!booth) return (
-    <div className="flex flex-col items-center justify-center gap-2 text-muted-foreground p-8 h-full">
+    <div className="flex min-h-[180px] flex-col items-center justify-center gap-2 text-muted-foreground p-8">
       <SlidersHorizontal size={28} strokeWidth={1.5}/>
-      <p className="text-xs text-center">Select an object on the map to inspect</p>
+      <p className="text-sm text-center">Select an object on the map to inspect</p>
     </div>
   );
   const c = STATUS_COLORS[booth.status];
@@ -1176,7 +1469,30 @@ function InspectorContent({
         </div>
 
         <div className="mt-5 border-t border-slate-200 pt-5 sm:mt-6 sm:pt-6">
-          <VendorInspectorSection booth={booth} onPatch={onPatch} />
+          <VendorInspectorSection booth={booth} booths={booths} onPatch={onPatch} />
+        </div>
+
+        <div className="mt-5 border-t border-slate-200 pt-5">
+          <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-500">Show day</p>
+          <button
+            onClick={() => onPatch?.({
+              checked_in: !booth.checked_in,
+              checked_in_at: booth.checked_in ? null : new Date().toISOString(),
+            })}
+            className={`flex min-h-[48px] w-full items-center justify-center rounded-2xl border px-4 py-2 text-sm font-medium ${booth.checked_in ? "border-emerald-300 bg-emerald-50 text-emerald-800" : "border-slate-200 bg-white text-slate-700"}`}
+          >
+            {booth.checked_in ? "Checked in · tap to undo" : "Check in vendor"}
+          </button>
+          <label className="mt-3 block rounded-2xl bg-slate-50 p-3 text-[10px] uppercase tracking-[0.16em] text-slate-500">Notes
+            <textarea
+              key={`${booth.id}-notes`}
+              defaultValue={booth.notes ?? ""}
+              onBlur={(e) => onPatch?.({ notes: e.currentTarget.value })}
+              rows={3}
+              placeholder="Space notes, arrival issues, power needs…"
+              className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900"
+            />
+          </label>
         </div>
 
         <div className="mt-5 border-t border-slate-200 pt-5 sm:mt-6 sm:pt-6">
@@ -1228,8 +1544,52 @@ function InspectorContent({
   );
 }
 
+function LibraryItem({ item, onPick, onHoldDrag }: { item: string; onPick: (item: string) => void; onHoldDrag?: (item: string, clientX: number, clientY: number) => void }) {
+  const holdRef = useRef<number | null>(null);
+  const originRef = useRef<{ x: number; y: number } | null>(null);
+  const latestRef = useRef<{ x: number; y: number } | null>(null);
+  const draggedRef = useRef(false);
+  const clearHold = () => {
+    if (holdRef.current != null) window.clearTimeout(holdRef.current);
+    holdRef.current = null;
+  };
+  return (
+    <button
+      type="button"
+      onClick={() => { if (!draggedRef.current) onPick(item); draggedRef.current = false; }}
+      onPointerDown={(e) => {
+        if (!onHoldDrag || e.pointerType === "mouse") return;
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+        draggedRef.current = false;
+        originRef.current = { x: e.clientX, y: e.clientY };
+        latestRef.current = { x: e.clientX, y: e.clientY };
+        clearHold();
+        holdRef.current = window.setTimeout(() => {
+          const point = latestRef.current ?? { x: e.clientX, y: e.clientY };
+          draggedRef.current = true;
+          onHoldDrag(item, point.x, point.y);
+        }, 380);
+      }}
+      onPointerMove={(e) => {
+        latestRef.current = { x: e.clientX, y: e.clientY };
+        const origin = originRef.current;
+        if (!origin || draggedRef.current) return;
+        if (Math.hypot(e.clientX - origin.x, e.clientY - origin.y) > 10) clearHold();
+      }}
+      onPointerUp={clearHold}
+      onPointerCancel={clearHold}
+      className="flex flex-col items-center gap-1 p-2 rounded bg-secondary/50 hover:bg-secondary border border-border/40 transition-colors"
+    >
+      <div className="w-8 h-8 rounded bg-muted flex items-center justify-center">
+        <LayoutGrid size={14} className="text-muted-foreground"/>
+      </div>
+      <span className="text-[9px] text-center text-muted-foreground leading-tight">{item}</span>
+    </button>
+  );
+}
+
 // ΓöÇΓöÇΓöÇ Object Library ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
-function ObjectLibrary({ onPick }: { onPick: (item: string) => void }) {
+function ObjectLibrary({ onPick, onHoldDrag }: { onPick: (item: string) => void; onHoldDrag?: (item: string, clientX: number, clientY: number) => void }) {
   const [open, setOpen] = useState<string[]>(["Rental Options"]);
   const toggle = (l:string) => setOpen(o=>o.includes(l)?o.filter(x=>x!==l):[...o,l]);
   return (
@@ -1249,13 +1609,7 @@ function ObjectLibrary({ onPick }: { onPick: (item: string) => void }) {
           {open.includes(cat.label) && (
             <div className="grid grid-cols-2 gap-1.5 px-3 pb-3">
               {cat.items.map((item)=>(
-                <button key={item} onClick={()=>onPick(item)}
-                  className="flex flex-col items-center gap-1 p-2 rounded bg-secondary/50 hover:bg-secondary border border-border/40 transition-colors">
-                  <div className="w-8 h-8 rounded bg-muted flex items-center justify-center">
-                    <LayoutGrid size={14} className="text-muted-foreground"/>
-                  </div>
-                  <span className="text-[9px] text-center text-muted-foreground leading-tight">{item}</span>
-                </button>
+                <LibraryItem key={item} item={item} onPick={onPick} onHoldDrag={onHoldDrag}/>
               ))}
             </div>
           )}
@@ -1266,28 +1620,29 @@ function ObjectLibrary({ onPick }: { onPick: (item: string) => void }) {
 }
 
 // ΓöÇΓöÇΓöÇ Layers Panel ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
-function LayersPanel() {
-  const ctx = useWorkspaceCtx();
-  const [local, setLocal] = useState(ctx?.layers ?? []);
-  useEffect(()=>{ setLocal(ctx?.layers ?? []); },[ctx?.layers]);
-  const toggleVis = (id:string, visible: boolean) => { setLocal(l=>l.map(x=>x.id===id?{...x,visible}:x)); ctx?.onLayerToggle?.(id,{visible}); };
-  const toggleLock = (id:string, locked: boolean) => { setLocal(l=>l.map(x=>x.id===id?{...x,locked}:x)); ctx?.onLayerToggle?.(id,{locked}); };
+function LayersPanel({
+  layers,
+  onToggle,
+}: {
+  layers: LayerRow[];
+  onToggle: (id: string, patch: { visible?: boolean; locked?: boolean }) => void;
+}) {
   return (
     <div className="flex flex-col h-full">
       <div className="px-3 py-2 flex items-center justify-between border-b border-border">
         <span className="text-[11px] font-medium text-foreground">Layers</span>
       </div>
       <div className="flex-1 overflow-y-auto" style={{scrollbarWidth:"none"}}>
-        {local.length === 0 && <div className="p-4 text-[11px] text-muted-foreground">No layers</div>}
-        {local.map((layer)=>(
+        {layers.length === 0 && <div className="p-4 text-[11px] text-muted-foreground">No layers</div>}
+        {layers.map((layer)=>(
           <div key={layer.id} className="flex items-center gap-2 px-3 py-2 hover:bg-secondary/40 group border-b border-border/40">
             <div className="w-2 h-2 rounded-full shrink-0" style={{background: layer.color ?? "#888"}}/>
             <span className={`flex-1 text-[11px] ${layer.visible?"text-foreground":"text-muted-foreground line-through"}`}>{layer.name}</span>
-            <button onClick={()=>toggleVis(layer.id, !layer.visible)} className="p-1">
-              {layer.visible?<Eye size={12} className="text-muted-foreground"/>:<EyeOff size={12} className="text-muted-foreground"/>}
+            <button onClick={()=>onToggle(layer.id, { visible: !layer.visible })} className="min-h-8 min-w-8 p-1">
+              {layer.visible?<Eye size={14} className="text-muted-foreground"/>:<EyeOff size={14} className="text-muted-foreground"/>}
             </button>
-            <button onClick={()=>toggleLock(layer.id, !layer.locked)} className="p-1">
-              {layer.locked?<Lock size={12} className="text-muted-foreground"/>:<Unlock size={12} className="text-muted-foreground"/>}
+            <button onClick={()=>onToggle(layer.id, { locked: !layer.locked })} className="min-h-8 min-w-8 p-1">
+              {layer.locked?<Lock size={14} className="text-muted-foreground"/>:<Unlock size={14} className="text-muted-foreground"/>}
             </button>
           </div>
         ))}
@@ -1313,19 +1668,20 @@ function Legend({ booths }: { booths: Booth[] }) {
 }
 
 // ΓöÇΓöÇΓöÇ Bottom sheet & mobile dock (unchanged look) ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
-function BottomSheet({ open, title, onClose, children }: { open:boolean; title:string; onClose:()=>void; children:React.ReactNode }) {
+function BottomSheet({ open, title, onClose, hidden, children }: { open:boolean; title:string; onClose:()=>void; hidden?:boolean; children:React.ReactNode }) {
+  if (!open) return null;
   return (
     <>
-      {open && <div className="fixed inset-0 bg-black/40 z-30 md:hidden" onClick={onClose}/>}
-      <div className={`fixed bottom-0 left-0 right-0 z-40 md:hidden bg-card border-t border-border rounded-t-2xl shadow-2xl transition-transform duration-300 ease-out ${open?"translate-y-0":"translate-y-full"}`} style={{maxHeight:"75vh",display:"flex",flexDirection:"column"}}>
+      <div className={`fixed inset-0 bg-black/40 z-[55] md:hidden ${hidden ? "opacity-0" : ""}`} onClick={onClose}/>
+      <div className={`fixed left-0 right-0 z-[60] md:hidden bg-card border-t border-border rounded-t-2xl shadow-2xl ${hidden ? "opacity-0" : ""}`} style={{bottom:"7.25rem", maxHeight:"62vh", display:"flex", flexDirection:"column"}}>
         <div className="flex flex-col items-center pt-2 pb-1 shrink-0">
           <div className="w-10 h-1 rounded-full bg-muted-foreground/30"/>
           <div className="flex items-center justify-between w-full px-4 pt-2">
             <span className="text-sm font-semibold text-foreground">{title}</span>
-            <button onClick={onClose} className="w-7 h-7 flex items-center justify-center rounded-full hover:bg-secondary"><X size={14} className="text-muted-foreground"/></button>
+            <button onClick={onClose} className="w-11 h-11 flex items-center justify-center rounded-full hover:bg-secondary" aria-label="Close"><X size={16} className="text-muted-foreground"/></button>
           </div>
         </div>
-        <div className="flex-1 overflow-y-auto" style={{scrollbarWidth:"none"}}>{children}</div>
+        <div className="flex-1 overflow-y-auto pb-4" style={{scrollbarWidth:"none"}}>{children}</div>
       </div>
     </>
   );
@@ -1358,9 +1714,10 @@ export default function WorkspaceApp() {
   const [mode, setMode] = useState<Mode>("design");
   const [showGrid, setShowGrid] = useState(true);
   const [snapEnabled, setSnapEnabled] = useState(true);
-  const [leftOpen, setLeftOpen] = useState(true);
+  const [leftOpen, setLeftOpen] = useState(false);
   const [rightOpen, setRightOpen] = useState(true);
   const [sheet, setSheet] = useState<Sheet>(null);
+  const [layerState, setLayerState] = useState<Record<string, { visible: boolean; locked: boolean }>>({});
 
   const workspaceMode: WorkspaceMode = ctx?.workspaceMode ?? "blank";
 
@@ -1380,6 +1737,16 @@ export default function WorkspaceApp() {
   const [background, setBackground] = useState<Background>(() => ctx?.initialBackground ?? null);
   const [canvasSize, setCanvasSize] = useState<{ w: number; h: number }>(() => ctx?.initialCanvas ?? { w: DEFAULT_WORLD_W, h: DEFAULT_WORLD_H });
   useEffect(() => { if (ctx?.initialCanvas) setCanvasSize(ctx.initialCanvas); }, [ctx?.initialCanvas]);
+  const rooms = ctx?.initialRooms ?? [];
+  const [activeRoomId, setActiveRoomId] = useState<string>(() => ctx?.defaultRoom ?? rooms[0]?.id ?? "all");
+  useEffect(() => {
+    if (!rooms.length) {
+      setActiveRoomId("all");
+      return;
+    }
+    setActiveRoomId((current) => (current === "all" || rooms.some((room) => room.id === current) ? current : (ctx?.defaultRoom ?? rooms[0].id)));
+  }, [ctx?.defaultRoom, rooms]);
+  const roomVisible = (roomId?: string) => !rooms.length || activeRoomId === "all" || roomId === activeRoomId;
   const WORLD_W = canvasSize.w;
   const WORLD_H = canvasSize.h;
   const bgLoadedRef = useRef(false);
@@ -1484,12 +1851,26 @@ export default function WorkspaceApp() {
   const [primaryId, setPrimaryId] = useState<string | null>(null);
   const [dirty, setDirty] = useState<Set<string>>(new Set());
 
-  // Mobile UX: inspector should only be reachable from Operations mode.
-  useEffect(() => {
-    if (isMobile && mode !== "operations" && sheet === "inspector") {
-      setSheet(null);
-    }
-  }, [isMobile, mode, sheet]);
+  const derivedLayers: LayerRow[] = useMemo(() => {
+    return LAYER_DEFS.map((layer) => ({
+      id: layer.id,
+      name: layer.name,
+      color: layer.color,
+      visible: layerState[layer.id]?.visible ?? true,
+      locked: layerState[layer.id]?.locked ?? (layer.id === "background"),
+      kind: layer.id,
+    }));
+  }, [layerState]);
+  const layerVisible = (id: string) => layerState[id]?.visible ?? true;
+  const toggleLayer = (id: string, patch: { visible?: boolean; locked?: boolean }) => {
+    setLayerState((prev) => ({
+      ...prev,
+      [id]: {
+        visible: patch.visible ?? prev[id]?.visible ?? true,
+        locked: patch.locked ?? prev[id]?.locked ?? (id === "background"),
+      },
+    }));
+  };
 
   // ΓöÇΓöÇΓöÇ Unsaved-changes / session protection ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
   const [saveStatus, setSaveStatus] = useState<"saved" | "saving" | "dirty">("saved");
@@ -1550,8 +1931,14 @@ export default function WorkspaceApp() {
   // Zoom / pan (viewport transform, world coords stay 0..W/H)
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [viewSize, setViewSize] = useState({ w: DEFAULT_WORLD_W, h: DEFAULT_WORLD_H });
+  const canvasWrapRef = useRef<HTMLDivElement>(null);
+  const fittedRef = useRef(false);
+  const userMovedViewRef = useRef(false);
 
   const svgRef = useRef<SVGSVGElement>(null);
+  const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchRef = useRef<null | { dist: number; zoom: number; pan: { x: number; y: number }; mid: { x: number; y: number } }>(null);
   const clientToWorld = useCallback((cx: number, cy: number) => {
     const svg = svgRef.current;
     if (!svg) return { x: 0, y: 0 };
@@ -1563,19 +1950,67 @@ export default function WorkspaceApp() {
 
   const snap = useCallback((v: number) => snapEnabled ? Math.round(v / GRID_SIZE) * GRID_SIZE : Math.round(v), [snapEnabled]);
 
+  useEffect(() => {
+    const el = canvasWrapRef.current;
+    if (!el) return;
+    const update = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) setViewSize({ w: rect.width, h: rect.height });
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const fitMap = useCallback(() => {
+    const items = [
+      ...booths.filter((b) => roomVisible(b.roomId)).map((b) => ({ x: b.x, y: b.y, w: b.w, h: b.h })),
+      ...placed.filter((p) => roomVisible(p.roomId)).map((p) => ({ x: p.x, y: p.y, w: p.w, h: p.h })),
+    ];
+    let minX = 0, minY = 0, maxX = WORLD_W, maxY = WORLD_H;
+    if (items.length) {
+      minX = Math.min(...items.map((i) => i.x)) - 24;
+      minY = Math.min(...items.map((i) => i.y)) - 24;
+      maxX = Math.max(...items.map((i) => i.x + i.w)) + 24;
+      maxY = Math.max(...items.map((i) => i.y + i.h)) + 24;
+    }
+    const bw = Math.max(80, maxX - minX);
+    const bh = Math.max(80, maxY - minY);
+    const nextZoom = Math.min(4, Math.max(0.2, Math.min(viewSize.w / bw, viewSize.h / bh)));
+    setZoom(nextZoom);
+    setPan({
+      x: (viewSize.w - bw * nextZoom) / 2 - minX * nextZoom,
+      y: (viewSize.h - bh * nextZoom) / 2 - minY * nextZoom,
+    });
+  }, [booths, placed, viewSize.w, viewSize.h, WORLD_W, WORLD_H, activeRoomId, rooms.length]);
+
+  useEffect(() => {
+    userMovedViewRef.current = false;
+  }, [activeRoomId]);
+
+  useEffect(() => {
+    if (userMovedViewRef.current) return;
+    if (viewSize.w < 40 || viewSize.h < 40) return;
+    fitMap();
+    fittedRef.current = true;
+  }, [fitMap, viewSize.w, viewSize.h, booths.length, placed.length, activeRoomId]);
+
   // Gestures
   type Gesture =
     | { kind: "idle" }
-    | { kind: "drag"; startWorld: {x:number;y:number}; origMap: Map<string, {x:number;y:number}>; hasMoved: boolean }
+    | { kind: "drag"; startWorld: {x:number;y:number}; startClient: {x:number;y:number}; origMap: Map<string, {x:number;y:number}>; lastMap: Map<string, {x:number;y:number}>; hasMoved: boolean; touch: boolean; historyPushed: boolean }
     | { kind: "resize"; id: string; handle: string; startWorld: {x:number;y:number}; orig: {x:number;y:number;w:number;h:number} }
     | { kind: "rotate"; id: string; center: {x:number;y:number}; startAngle: number; origRot: number }
     | { kind: "marquee"; start: {x:number;y:number}; end: {x:number;y:number}; add: boolean }
-    | { kind: "pan"; startClient: {x:number;y:number}; startPan: {x:number;y:number} }
+    | { kind: "pan"; startClient: {x:number;y:number}; startPan: {x:number;y:number}; moved: boolean }
     | { kind: "bg-drag"; startWorld: {x:number;y:number}; orig: {x:number;y:number} }
     | { kind: "bg-resize"; handle: string; startWorld: {x:number;y:number}; orig: {x:number;y:number;w:number;h:number} }
     | { kind: "bg-rotate"; center: {x:number;y:number}; startAngle: number; origRot: number };
   const gestureRef = useRef<Gesture>({ kind: "idle" });
   const [marquee, setMarquee] = useState<null | {x:number;y:number;w:number;h:number}>(null);
+  const [draggingIds, setDraggingIds] = useState<Set<string>>(new Set());
+  const [libraryGhost, setLibraryGhost] = useState<null | { item: string; x: number; y: number }>(null);
 
   const getObj = useCallback((id: string) => {
     if (id.startsWith("p:")) { const o = placed.find(p=>p.id===id); return o ? { x:o.x, y:o.y, w:o.w, h:o.h } : null; }
@@ -1591,25 +2026,52 @@ export default function WorkspaceApp() {
   };
 
   // Booth pointer down (body)
+  const expandGroup = (id: string) => {
+    if (!id.startsWith("p:")) return [id];
+    const obj = placed.find((p) => p.id === id);
+    if (!obj) return [id];
+    const pathKinds = new Set(["walkway", "road", "service_road", "emergency_lane", "fence"]);
+    if (obj.groupId) return placed.filter((p) => p.groupId === obj.groupId).map((p) => p.id);
+    if (!pathKinds.has(obj.kind)) return [id];
+    const group = new Set<string>([obj.id]);
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const candidate of placed) {
+        if (group.has(candidate.id) || candidate.kind !== obj.kind) continue;
+        for (const memberId of group) {
+          const member = placed.find((p) => p.id === memberId);
+          if (member && rectsTouch(member, candidate)) {
+            group.add(candidate.id);
+            grew = true;
+            break;
+          }
+        }
+      }
+    }
+    return Array.from(group);
+  };
+
   const onPointerDownBoothBody = (e: React.PointerEvent, id: string) => {
     if (activeTool !== "select") return;
     e.stopPropagation();
-    (e.target as Element).setPointerCapture?.(e.pointerId);
+    svgRef.current?.setPointerCapture?.(e.pointerId);
+    const grouped = expandGroup(id);
     let nextSel = selectedIds;
     if (e.shiftKey || e.metaKey || e.ctrlKey) {
       nextSel = new Set(selectedIds);
-      if (nextSel.has(id)) nextSel.delete(id); else nextSel.add(id);
+      if (nextSel.has(id)) grouped.forEach((gid) => nextSel.delete(gid));
+      else grouped.forEach((gid) => nextSel.add(gid));
     } else if (!selectedIds.has(id)) {
-      nextSel = new Set([id]);
+      nextSel = new Set(grouped);
     }
     setSelectedIds(nextSel);
     setPrimaryId(id);
-    if (isMobile && mode === "operations") setSheet("inspector");
+    if (isTablet) setRightOpen(true);
     const startWorld = clientToWorld(e.clientX, e.clientY);
     const origMap = new Map<string, {x:number;y:number}>();
     nextSel.forEach(sid => { const o = getObj(sid); if (o) origMap.set(sid, {x:o.x, y:o.y}); });
-    pushHistory();
-    gestureRef.current = { kind: "drag", startWorld, origMap, hasMoved: false };
+    gestureRef.current = { kind: "drag", startWorld, startClient: { x: e.clientX, y: e.clientY }, origMap, lastMap: new Map(origMap), hasMoved: false, touch: e.pointerType !== "mouse", historyPushed: false };
   };
   const onPointerDownHandle = (e: React.PointerEvent, id: string, handle: string) => {
     e.stopPropagation();
@@ -1632,9 +2094,9 @@ export default function WorkspaceApp() {
   // SVG background pointer down (marquee or pan or place)
   const onSvgPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
     const w = clientToWorld(e.clientX, e.clientY);
-    if (activeTool === "pan" || e.button === 1 || e.altKey) {
+    if (activeTool === "pan" || e.button === 1 || e.altKey || e.pointerType === "touch") {
       (e.currentTarget as Element).setPointerCapture(e.pointerId);
-      gestureRef.current = { kind: "pan", startClient: { x: e.clientX, y: e.clientY }, startPan: { ...pan } };
+      gestureRef.current = { kind: "pan", startClient: { x: e.clientX, y: e.clientY }, startPan: { ...pan }, moved: false };
       return;
     }
     if (activeTool === "select") {
@@ -1648,6 +2110,28 @@ export default function WorkspaceApp() {
     placeObjectAt(activeTool, w.x, w.y);
   };
 
+  const roomForPlacement = (x: number, y: number) => {
+    if (!rooms.length) return undefined;
+    if (activeRoomId !== "all") return activeRoomId;
+    let bestId = rooms[0]?.id;
+    let bestDist = Number.POSITIVE_INFINITY;
+    for (const room of rooms) {
+      const items = [
+        ...booths.filter((booth) => booth.roomId === room.id),
+        ...placed.filter((object) => object.roomId === room.id),
+      ];
+      if (!items.length) continue;
+      const cx = items.reduce((sum, item) => sum + item.x + item.w / 2, 0) / items.length;
+      const cy = items.reduce((sum, item) => sum + item.y + item.h / 2, 0) / items.length;
+      const dist = Math.hypot(x - cx, y - cy);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestId = room.id;
+      }
+    }
+    return bestId;
+  };
+
   const placeObjectAt = (tool: Tool, wx: number, wy: number) => {
     pushHistory();
     // Rental Options ΓÇö all placements create a Rentable Space (Booth object).
@@ -1657,7 +2141,7 @@ export default function WorkspaceApp() {
       const spec = RENTAL_VARIANTS[rentalVariant];
       const nextIdx = booths.length + 1;
       const id = `NB${nextIdx}`;
-      const nb: Booth = makeBooth(id, "N", nextIdx, snap(wx - spec.w/2), snap(wy - spec.h/2), spec.w, spec.h, "available", { variant: rentalVariant });
+      const nb: Booth = makeBooth(id, "N", nextIdx, snap(wx - spec.w/2), snap(wy - spec.h/2), spec.w, spec.h, "available", { variant: rentalVariant, roomId: roomForPlacement(wx, wy) });
       setBooths(bs => [...bs, nb]);
       setSelectedIds(new Set([id])); setPrimaryId(id);
       setDirty(d=>{const n=new Set(d);n.add(id);return n;});
@@ -1686,6 +2170,7 @@ export default function WorkspaceApp() {
       electrical:"electrical", generator:"generator", water_hookup:"water_hookup", sewer:"sewer",
       oak_tree:"oak_tree", pine_tree:"pine_tree", shrub:"shrub", flower_bed:"flower_bed",
       cocktail_table:"cocktail_table", service_road:"service_road", emergency_lane:"emergency_lane",
+      door:"door", double_door:"double_door", ramp:"ramp", hallway:"hallway", area:"area",
       ...(furnitureKindMap as Record<string, PlacedObj["kind"]>),
     };
     const kind = kindMap[tool]; if (!kind) { toast.message(`Tool "${tool}" ΓÇö click canvas to place`); return; }
@@ -1710,13 +2195,26 @@ export default function WorkspaceApp() {
       furn_display_table:{w:60,h:22,label:"Display"}, furn_display_rack:{w:36,h:16,label:"Rack"},
       furn_display_shelf:{w:60,h:14,label:"Shelf"}, furn_podium:{w:22,h:22,label:"Podium"},
       furn_couch:{w:70,h:26,label:"Couch"}, furn_bench:{w:48,h:16}, furn_picnic:{w:70,h:36},
+      door:{w:36,h:36,label:"DOOR"}, double_door:{w:64,h:36,label:"DOORS"},
+      ramp:{w:120,h:28,label:"RAMP"}, hallway:{w:48,h:90,label:"HALL"}, area:{w:90,h:48,label:"Area"},
     };
 
     const d = defaults[tool] ?? { w:60,h:40 };
     const id = `p:${Date.now().toString(36)}`;
     const isFurniture = tool.startsWith("furn_");
-    const obj: PlacedObj = { id, kind, x: snap(wx - d.w/2), y: snap(wy - d.h/2), w: d.w, h: d.h, label: d.label, rotation: 0, furniture: isFurniture };
-    setPlaced(ps => [...ps, obj]);
+    const pathKinds = new Set(["walkway", "road", "service_road", "emergency_lane", "fence"]);
+    const neighbor = pathKinds.has(kind)
+      ? [...placed].reverse().find((p) => p.kind === kind && rectsTouch(p, { x: snap(wx - d.w/2), y: snap(wy - d.h/2), w: d.w, h: d.h }))
+      : undefined;
+    const groupId = neighbor?.groupId ?? (neighbor ? neighbor.id : (pathKinds.has(kind) ? id : undefined));
+    const obj: PlacedObj = { id, kind, x: snap(wx - d.w/2), y: snap(wy - d.h/2), w: d.w, h: d.h, label: d.label, rotation: 0, furniture: isFurniture, groupId, roomId: roomForPlacement(wx, wy) };
+    setPlaced(ps => {
+      const next = [...ps, obj];
+      if (neighbor && !neighbor.groupId && groupId) {
+        return next.map((p) => p.id === neighbor.id ? { ...p, groupId } : p);
+      }
+      return next;
+    });
     setSelectedIds(new Set([id])); setPrimaryId(id);
     toast.success(`Placed ${tool}`);
     setActiveTool("select");
@@ -1727,15 +2225,29 @@ export default function WorkspaceApp() {
     if (g.kind === "idle") return;
     if (g.kind === "pan") {
       const dx = e.clientX - g.startClient.x, dy = e.clientY - g.startClient.y;
-      setPan({ x: g.startPan.x + dx, y: g.startPan.y + dy });
+      if (Math.hypot(dx, dy) > 4) {
+        g.moved = true;
+        userMovedViewRef.current = true;
+        setPan({ x: g.startPan.x + dx, y: g.startPan.y + dy });
+      }
       return;
     }
     const w = clientToWorld(e.clientX, e.clientY);
     if (g.kind === "drag") {
+      const screenDist = Math.hypot(e.clientX - g.startClient.x, e.clientY - g.startClient.y);
+      if (!g.hasMoved && screenDist < 8) return;
+      if (!g.historyPushed) {
+        pushHistory();
+        g.historyPushed = true;
+      }
       const dx = w.x - g.startWorld.x, dy = w.y - g.startWorld.y;
       g.origMap.forEach((orig, id) => {
-        setObjPos(id, snap(orig.x + dx), snap(orig.y + dy));
+        const nextX = g.touch ? orig.x + dx : snap(orig.x + dx);
+        const nextY = g.touch ? orig.y + dy : snap(orig.y + dy);
+        g.lastMap.set(id, { x: nextX, y: nextY });
+        setObjPos(id, nextX, nextY);
       });
+      if (!g.hasMoved) setDraggingIds(new Set(g.origMap.keys()));
       g.hasMoved = true;
     } else if (g.kind === "resize") {
       const dx = w.x - g.startWorld.x, dy = w.y - g.startWorld.y;
@@ -1779,17 +2291,24 @@ export default function WorkspaceApp() {
   };
   const onSvgPointerUp = () => {
     const g = gestureRef.current;
+    if (g.kind === "drag" && g.hasMoved && g.touch) {
+      g.lastMap.forEach((pos, id) => {
+        setObjPos(id, snap(pos.x), snap(pos.y));
+      });
+    }
+    if (g.kind === "drag") setDraggingIds(new Set());
     if (g.kind === "marquee" && marquee) {
       const inside = new Set<string>(g.add ? Array.from(selectedIds) : []);
       const box = marquee;
-      booths.forEach(b => { if (b.x < box.x+box.w && b.x+b.w > box.x && b.y < box.y+box.h && b.y+b.h > box.y) inside.add(b.id); });
-      placed.forEach(p => { if (p.x < box.x+box.w && p.x+p.w > box.x && p.y < box.y+box.h && p.y+p.h > box.y) inside.add(p.id); });
+      booths.forEach(b => { if (roomVisible(b.roomId) && b.x < box.x+box.w && b.x+b.w > box.x && b.y < box.y+box.h && b.y+b.h > box.y) inside.add(b.id); });
+      placed.forEach(p => { if (roomVisible(p.roomId) && p.x < box.x+box.w && p.x+p.w > box.x && p.y < box.y+box.h && p.y+p.h > box.y) inside.add(p.id); });
       setSelectedIds(inside);
       setPrimaryId(inside.size ? Array.from(inside)[0] : null);
       setMarquee(null);
     }
-    if (g.kind === "drag" && !g.hasMoved) {
-      // click without drag: keep selection as set
+    if (g.kind === "pan" && !g.moved) {
+      setSelectedIds(new Set());
+      setPrimaryId(null);
     }
     gestureRef.current = { kind: "idle" };
   };
@@ -1802,11 +2321,11 @@ export default function WorkspaceApp() {
       const meta = e.metaKey || e.ctrlKey;
       if (meta && !e.shiftKey && e.key.toLowerCase() === "z") { e.preventDefault(); undo(); return; }
       if (meta && (e.key.toLowerCase() === "y" || (e.shiftKey && e.key.toLowerCase() === "z"))) { e.preventDefault(); redo(); return; }
-      if (meta && e.key.toLowerCase() === "a") { e.preventDefault(); const all = new Set<string>([...booths.map(b=>b.id), ...placed.map(p=>p.id)]); setSelectedIds(all); setPrimaryId(all.size?Array.from(all)[0]:null); return; }
+      if (meta && e.key.toLowerCase() === "a") { e.preventDefault(); const all = new Set<string>([...booths.filter(b=>roomVisible(b.roomId)).map(b=>b.id), ...placed.filter(p=>roomVisible(p.roomId)).map(p=>p.id)]); setSelectedIds(all); setPrimaryId(all.size?Array.from(all)[0]:null); return; }
       if (meta && e.key.toLowerCase() === "d") { e.preventDefault(); duplicateSelection(); return; }
       if (meta && e.key.toLowerCase() === "s") { e.preventDefault(); handleSave(); return; }
       if (e.key === "Delete" || e.key === "Backspace") { if (selectedIds.size) { e.preventDefault(); deleteSelection(); } return; }
-      if (e.key === "Escape") { setSelectedIds(new Set()); setPrimaryId(null); return; }
+      if (e.key === "Escape") { setSelectedIds(new Set()); setPrimaryId(null); setActiveTool("select"); return; }
       if (!meta && e.key.toLowerCase() === "r" && selectedIds.size) {
         e.preventDefault();
         pushHistory();
@@ -1897,16 +2416,16 @@ export default function WorkspaceApp() {
   };
 
   // Save
-  const handleSave = useCallback(async () => {
+  const handleSave = useCallback(async (silent = false) => {
     if (ctx?.readOnly) { toast.message("Read-only example - save disabled"); return; }
     if (ctx?.onSave) {
       setSaveStatus("saving");
       try {
-        await ctx.onSave({ booths, objects: placed, background, canvas: canvasSize });
+        await ctx.onSave({ booths, objects: placed, background, canvas: canvasSize, rooms, defaultRoom: ctx.defaultRoom, roomLayoutVersion: ctx.roomLayoutVersion });
         initialSigRef.current = JSON.stringify({ b: booths, p: placed, bg: background, cv: canvasSize });
         setSaveStatus("saved");
         setDirty(new Set());
-        toast.success("Layout saved");
+        if (!silent) toast.success("Layout saved");
       } catch (err) {
         setSaveStatus("dirty");
         toast.error(err instanceof Error ? err.message : "Save failed");
@@ -1923,18 +2442,29 @@ export default function WorkspaceApp() {
     toast.success(`Saved ${dirty.size} change${dirty.size===1?"":"s"}`);
     setDirty(new Set());
     setSaveStatus("saved");
-  }, [ctx, booths, placed, background, dirty]);
+  }, [ctx, booths, placed, background, dirty, canvasSize, rooms]);
+
+  useEffect(() => {
+    if (!ctx?.onSave || saveStatus !== "dirty") return;
+    const timer = window.setTimeout(() => { void handleSave(true); }, 700);
+    return () => window.clearTimeout(timer);
+  }, [ctx?.onSave, saveStatus, handleSave]);
 
   const primaryBooth = primaryId && !primaryId.startsWith("p:") ? booths.find(b=>b.id===primaryId) ?? null : null;
+  const primaryPlaced = primaryId && primaryId.startsWith("p:") ? placed.find(p=>p.id===primaryId) ?? null : null;
   const patchPrimary = (patch: Partial<Booth>) => {
     if (!primaryId) return;
     pushHistory();
     setBooths(bs=>bs.map(b=>b.id===primaryId?{...b,...patch}:b));
     setDirty(d=>{const n=new Set(d);n.add(primaryId);return n;});
   };
+  const patchPrimaryPlaced = (patch: Partial<PlacedObj>) => {
+    if (!primaryId || !primaryId.startsWith("p:")) return;
+    pushHistory();
+    setPlaced(ps => ps.map(p => p.id === primaryId ? { ...p, ...patch } : p));
+  };
 
-  // Onboard library click -> switch tool
-  const onLibraryPick = (item: string) => {
+  const toolForLibraryItem = (item: string): Tool => {
     const map: Record<string, Tool> = {
       // Rental Options ΓåÆ each creates a Rentable Space (Booth object) with its own renderer + defaults
       "standard booth":"rental_standard",
@@ -1962,11 +2492,43 @@ export default function WorkspaceApp() {
       "oak tree":"oak_tree", "pine tree":"pine_tree", "shrub":"shrub", "flower bed":"flower_bed",
       // Amenities
       "restroom":"restroom", "atm":"atm", "trash station":"trash",
+      "door":"door", "double door":"double_door", "ramp":"ramp", "hallway":"hallway", "non-rental area":"area",
     };
 
-    const tool = map[item.toLowerCase()] ?? "rect";
+    return map[item.toLowerCase()] ?? "rect";
+  };
+
+  // Onboard library click -> switch tool
+  const onLibraryPick = (item: string) => {
+    const tool = toolForLibraryItem(item);
     setActiveTool(tool);
     toast.message(`Click the canvas to place: ${item}`);
+  };
+
+  const beginLibraryDrag = (item: string, clientX: number, clientY: number) => {
+    setLibraryGhost({ item, x: clientX, y: clientY });
+    let lastPoint = { x: clientX, y: clientY };
+    const move = (event: PointerEvent) => {
+      if (event.clientX || event.clientY) lastPoint = { x: event.clientX, y: event.clientY };
+      setLibraryGhost((ghost) => ghost ? { ...ghost, x: lastPoint.x, y: lastPoint.y } : ghost);
+    };
+    const finish = (event: PointerEvent) => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", finish);
+      const dropPoint = event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : lastPoint;
+      setLibraryGhost(null);
+      setSheet(null);
+      const svg = svgRef.current;
+      if (!svg) return;
+      const rect = svg.getBoundingClientRect();
+      if (dropPoint.x < rect.left || dropPoint.x > rect.right || dropPoint.y < rect.top || dropPoint.y > rect.bottom) return;
+      const world = clientToWorld(dropPoint.x, dropPoint.y);
+      placeObjectAt(toolForLibraryItem(item), world.x, world.y);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", finish);
   };
 
 
@@ -2017,8 +2579,8 @@ export default function WorkspaceApp() {
           </div>
           <TBtn icon={Bell} label="Notifications" onClick={()=>toast.message("No new notifications")}/>
           <TBtn icon={Sparkles} label="AI" accent onClick={()=>toast.message("AI panel coming soon")}/>
-          <button onClick={handleSave} className="hidden sm:flex items-center gap-1.5 text-[11px] bg-secondary border border-border text-foreground px-2.5 py-1.5 rounded hover:bg-muted transition-colors shrink-0">
-            <Save size={11}/> {saveStatus === "saving" ? "SavingΓÇª" : saveStatus === "dirty" ? "Save*" : "Save"}
+          <button onClick={() => void handleSave()} className="flex items-center gap-1.5 text-[11px] bg-secondary border border-border text-foreground px-2.5 py-1.5 rounded hover:bg-muted transition-colors shrink-0 min-h-8">
+            <Save size={11}/> {saveStatus === "saving" ? "Saving…" : saveStatus === "dirty" ? "Save*" : "Save"}
           </button>
           <button onClick={()=>toast.success("PublishingΓÇª")} className="flex items-center gap-1.5 text-[11px] bg-primary text-primary-foreground px-2.5 py-1.5 rounded hover:opacity-90 shrink-0">
             <Play size={11}/>
@@ -2029,6 +2591,28 @@ export default function WorkspaceApp() {
           </div>
         </div>
       </header>
+
+      {rooms.length > 0 && (
+        <div className="flex items-center gap-1.5 overflow-x-auto border-b border-border bg-card px-2 py-1.5 shrink-0" style={{ scrollbarWidth: "none" }}>
+          {rooms.map((room) => (
+            <button
+              key={room.id}
+              type="button"
+              onClick={() => { setActiveRoomId(room.id); setSelectedIds(new Set()); setPrimaryId(null); }}
+              className={`shrink-0 rounded-full px-3 py-2 text-xs font-medium min-h-10 ${activeRoomId === room.id ? "bg-primary text-primary-foreground" : "bg-secondary text-foreground"}`}
+            >
+              {room.name}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => { setActiveRoomId("all"); setSelectedIds(new Set()); setPrimaryId(null); }}
+            className={`shrink-0 rounded-full px-3 py-2 text-xs font-medium min-h-10 ${activeRoomId === "all" ? "bg-primary text-primary-foreground" : "bg-secondary text-foreground"}`}
+          >
+            All rooms
+          </button>
+        </div>
+      )}
 
       {/* BODY */}
       <div className="flex flex-1 overflow-hidden min-h-0">
@@ -2057,8 +2641,8 @@ export default function WorkspaceApp() {
               ))}
             </div>
             <div className="flex-1 overflow-hidden">
-              {activeTab==="objects" && <ObjectLibrary onPick={onLibraryPick}/>}
-              {activeTab==="layers"  && <LayersPanel/>}
+              {activeTab==="objects" && <ObjectLibrary onPick={onLibraryPick} onHoldDrag={beginLibraryDrag}/>}
+              {activeTab==="layers"  && <LayersPanel layers={derivedLayers} onToggle={toggleLayer}/>}
               {activeTab!=="objects" && activeTab!=="layers" && (
                 <div className="flex flex-col items-center justify-center h-full gap-2 text-muted-foreground px-4">
                   <Package size={24} strokeWidth={1.5}/>
@@ -2070,7 +2654,7 @@ export default function WorkspaceApp() {
         )}
 
         {/* CENTER CANVAS */}
-        <div className="flex-1 relative overflow-hidden bg-[#111113] min-w-0">
+        <div ref={canvasWrapRef} className="flex-1 relative overflow-hidden bg-[#F4EFE6] min-w-0">
           {/* Tablet toggles */}
           {isTablet && (
             <>
@@ -2107,23 +2691,63 @@ export default function WorkspaceApp() {
           <div className="absolute inset-0 flex items-center justify-center">
             <svg
               ref={svgRef}
-              viewBox={`0 0 ${WORLD_W} ${WORLD_H}`}
+              viewBox={`0 0 ${viewSize.w} ${viewSize.h}`}
               className="w-full h-full"
               style={{cursor: cursorForTool, touchAction: "none"}}
-              onPointerDown={onSvgPointerDown}
-              onPointerMove={onSvgPointerMove}
-              onPointerUp={onSvgPointerUp}
-              onPointerCancel={onSvgPointerUp}
+              onPointerDown={(e) => {
+                pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+                if (pointersRef.current.size === 2) {
+                  const pts = Array.from(pointersRef.current.values());
+                  pinchRef.current = {
+                    dist: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y),
+                    zoom,
+                    pan: { ...pan },
+                    mid: { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 },
+                  };
+                  gestureRef.current = { kind: "idle" };
+                  return;
+                }
+                onSvgPointerDown(e);
+              }}
+              onPointerMove={(e) => {
+                if (pointersRef.current.has(e.pointerId)) {
+                  pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+                }
+                if (pointersRef.current.size === 2 && pinchRef.current) {
+                  const pts = Array.from(pointersRef.current.values());
+                  const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+                  const mid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+                  const nextZoom = Math.min(4, Math.max(0.25, pinchRef.current.zoom * (dist / Math.max(1, pinchRef.current.dist))));
+                  userMovedViewRef.current = true;
+                  setZoom(nextZoom);
+                  setPan({
+                    x: pinchRef.current.pan.x + (mid.x - pinchRef.current.mid.x),
+                    y: pinchRef.current.pan.y + (mid.y - pinchRef.current.mid.y),
+                  });
+                  return;
+                }
+                onSvgPointerMove(e);
+              }}
+              onPointerUp={(e) => {
+                pointersRef.current.delete(e.pointerId);
+                if (pointersRef.current.size < 2) pinchRef.current = null;
+                onSvgPointerUp();
+              }}
+              onPointerCancel={(e) => {
+                pointersRef.current.delete(e.pointerId);
+                pinchRef.current = null;
+                onSvgPointerUp();
+              }}
               onWheel={(e)=>{
-                if (!e.ctrlKey && !e.metaKey) return;
                 e.preventDefault();
+                userMovedViewRef.current = true;
                 const delta = -e.deltaY * 0.002;
                 setZoom(z => Math.min(4, Math.max(0.25, z * (1 + delta))));
               }}
             >
               <g transform={`translate(${pan.x} ${pan.y}) scale(${zoom})`}>
                 <CanvasChrome showGrid={showGrid} worldW={WORLD_W} worldH={WORLD_H}/>
-                {background && (() => {
+                {background && layerVisible("background") && (() => {
                   const cx = background.x + background.w/2;
                   const cy = background.y + background.h/2;
                   const rot = background.rotation ?? 0;
@@ -2166,15 +2790,33 @@ export default function WorkspaceApp() {
                 })()}
 
 
-                {placed.map(p => (
-                  <PlacedObjSVG key={p.id} o={p} isSel={selectedIds.has(p.id)}
+                {rooms.length > 0 && (activeRoomId === "all" ? rooms : rooms.filter((room) => room.id === activeRoomId)).map((room) => {
+                  const items = [
+                    ...booths.filter((b) => b.roomId === room.id),
+                    ...placed.filter((p) => p.roomId === room.id),
+                  ];
+                  if (!items.length) return null;
+                  const minX = Math.min(...items.map((item) => item.x)) - 18;
+                  const minY = Math.min(...items.map((item) => item.y)) - 28;
+                  const maxX = Math.max(...items.map((item) => item.x + item.w)) + 18;
+                  const maxY = Math.max(...items.map((item) => item.y + item.h)) + 18;
+                  return (
+                    <g key={room.id} pointerEvents="none">
+                      <rect x={minX} y={minY} width={maxX-minX} height={maxY-minY} rx={8} fill="#FBF7F0" stroke="#C4B8A5" strokeWidth={1.2}/>
+                      <text x={minX+10} y={minY+16} fill="#5C534C" fontSize={12} fontWeight="700" fontFamily="Inter,sans-serif">{room.name}</text>
+                    </g>
+                  );
+                })}
+                {placed.filter(p => layerVisible(layerIdForPlaced(p.kind)) && roomVisible(p.roomId)).map(p => (
+                  <PlacedObjSVG key={p.id} o={p} isSel={selectedIds.has(p.id)} isDragging={draggingIds.has(p.id)}
                     onPointerDownBody={onPointerDownBoothBody}
                     onPointerDownHandle={onPointerDownHandle}/>
                 ))}
-                {booths.map(b => (
+                {layerVisible("rentable") && booths.filter(b => roomVisible(b.roomId)).map(b => (
                   <BoothShape key={b.id} booth={b}
                     isSel={selectedIds.has(b.id)}
                     isPrimary={primaryId === b.id}
+                    isDragging={draggingIds.has(b.id)}
                     onPointerDownBody={onPointerDownBoothBody}
                     onPointerDownHandle={onPointerDownHandle}/>
                 ))}
@@ -2211,8 +2853,9 @@ export default function WorkspaceApp() {
           {/* Zoom (mobile floating) */}
           {isMobile && (
             <div className="absolute bottom-14 right-3 z-10 flex flex-col gap-1">
-              <button onClick={()=>setZoom(z=>Math.min(4,z+0.25))} className="w-10 h-10 bg-card border border-border rounded-lg flex items-center justify-center shadow-md"><ZoomIn size={18}/></button>
-              <button onClick={()=>setZoom(z=>Math.max(0.25,z-0.25))} className="w-10 h-10 bg-card border border-border rounded-lg flex items-center justify-center shadow-md"><ZoomOut size={18}/></button>
+              <button onClick={()=>{ userMovedViewRef.current = true; setZoom(z=>Math.min(4,z+0.25)); }} className="w-10 h-10 bg-card border border-border rounded-lg flex items-center justify-center shadow-md"><ZoomIn size={18}/></button>
+              <button onClick={()=>{ userMovedViewRef.current = true; setZoom(z=>Math.max(0.25,z-0.25)); }} className="w-10 h-10 bg-card border border-border rounded-lg flex items-center justify-center shadow-md"><ZoomOut size={18}/></button>
+              <button onClick={()=>{ userMovedViewRef.current = false; fitMap(); }} className="w-10 h-10 bg-card border border-border rounded-lg flex items-center justify-center shadow-md text-[10px] font-semibold">Fit</button>
             </div>
           )}
 
@@ -2382,15 +3025,18 @@ export default function WorkspaceApp() {
 
         {/* RIGHT inspector */}
         {!isMobile && (isDesktop || (isTablet && rightOpen)) && (
-          <div className="w-64 flex-col bg-card border-l border-border shrink-0 z-20 hidden md:flex">
+          <div className="w-[320px] max-w-[42vw] flex-col bg-card border-l border-border shrink-0 z-20 hidden md:flex overflow-x-hidden">
             <div className="h-9 flex items-center justify-between px-3 border-b border-border shrink-0">
               <span className="text-[11px] font-semibold text-foreground">Inspector</span>
               <SlidersHorizontal size={13} className="text-muted-foreground"/>
             </div>
             <InspectorContent
               booth={primaryBooth}
+              booths={booths}
+              placed={primaryPlaced}
               count={selectedIds.size}
               onPatch={patchPrimary}
+              onPatchPlaced={patchPrimaryPlaced}
               onDelete={deleteSelection}
               onDuplicate={duplicateSelection}
             />
@@ -2404,7 +3050,7 @@ export default function WorkspaceApp() {
           <button onClick={()=>setZoom(z=>Math.max(0.25,z-0.1))} className="hover:text-foreground text-muted-foreground"><ZoomOut size={12}/></button>
           <span className="text-[10px] text-muted-foreground w-12 text-center" style={{fontFamily:"JetBrains Mono,monospace"}}>{Math.round(zoom*100)}%</span>
           <button onClick={()=>setZoom(z=>Math.min(4,z+0.1))} className="hover:text-foreground text-muted-foreground"><ZoomIn size={12}/></button>
-          <button onClick={()=>{setZoom(1); setPan({x:0,y:0});}} className="text-[10px] text-muted-foreground hover:text-foreground ml-1">Fit</button>
+          <button onClick={()=>{ userMovedViewRef.current = false; fitMap(); }} className="text-[10px] text-muted-foreground hover:text-foreground ml-1">Fit</button>
         </div>
         <div className="w-px h-3 bg-border"/>
         <SToggle label="Grid" active={showGrid} onClick={()=>setShowGrid(v=>!v)} icon={Grid3x3}/>
@@ -2434,12 +3080,18 @@ export default function WorkspaceApp() {
           <div className="w-px h-8 bg-border mx-1"/>
           <button onClick={()=>setSheet("objects")} className="flex flex-col items-center gap-0.5 min-w-[48px] min-h-[48px] justify-center rounded-xl text-muted-foreground"><Package size={20}/><span className="text-[9px]">Objects</span></button>
           <button onClick={()=>setSheet("layers")} className="flex flex-col items-center gap-0.5 min-w-[48px] min-h-[48px] justify-center rounded-xl text-muted-foreground"><Layers3 size={20}/><span className="text-[9px]">Layers</span></button>
+          <button onClick={()=>setSheet("inspector")} className="flex flex-col items-center gap-0.5 min-w-[48px] min-h-[48px] justify-center rounded-xl text-muted-foreground"><SlidersHorizontal size={20}/><span className="text-[9px]">Inspect</span></button>
         </div>
       </div>
-      <BottomSheet open={sheet==="objects"} title="Object Library" onClose={closeSheet}><ObjectLibrary onPick={(i)=>{onLibraryPick(i); closeSheet();}}/></BottomSheet>
-      <BottomSheet open={sheet==="layers"} title="Layers" onClose={closeSheet}><LayersPanel/></BottomSheet>
-      <BottomSheet open={sheet==="inspector"} title={primaryBooth?`Booth ${primaryBooth.id}`:"Inspector"} onClose={closeSheet}>
-        <InspectorContent booth={primaryBooth} count={selectedIds.size} onPatch={patchPrimary} onDelete={deleteSelection} onDuplicate={duplicateSelection}/>
+      <BottomSheet open={sheet==="objects"} title="Object Library" onClose={closeSheet} hidden={Boolean(libraryGhost)}><ObjectLibrary onPick={(i)=>{onLibraryPick(i); closeSheet();}} onHoldDrag={beginLibraryDrag}/></BottomSheet>
+      {libraryGhost && (
+        <div className="pointer-events-none fixed z-[80] -translate-x-1/2 -translate-y-1/2 rounded-full border border-primary bg-card px-3 py-2 text-xs font-medium text-foreground shadow-lg" style={{ left: libraryGhost.x, top: libraryGhost.y }}>
+          {libraryGhost.item}
+        </div>
+      )}
+      <BottomSheet open={sheet==="layers"} title="Layers" onClose={closeSheet}><LayersPanel layers={derivedLayers} onToggle={toggleLayer}/></BottomSheet>
+      <BottomSheet open={sheet==="inspector"} title={primaryBooth?`Booth ${primaryBooth.id}`: primaryPlaced ? (primaryPlaced.label || primaryPlaced.kind) : "Inspector"} onClose={closeSheet}>
+        <InspectorContent booth={primaryBooth} booths={booths} placed={primaryPlaced} count={selectedIds.size} onPatch={patchPrimary} onPatchPlaced={patchPrimaryPlaced} onDelete={deleteSelection} onDuplicate={duplicateSelection}/>
       </BottomSheet>
     </div>
   );

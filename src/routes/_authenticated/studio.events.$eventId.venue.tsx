@@ -15,6 +15,10 @@ import {
   createEventVenueSnapshot,
   getEventVenueSnapshot,
 } from "@/lib/venue-designer.functions";
+import { isDevelopmentEventMode, getDevelopmentEvent } from "@/lib/development-event-store";
+import { getDevelopmentVenue } from "@/lib/development-venue-store";
+import { ensureDevelopmentEventLayout } from "@/lib/event-layout-store";
+import { fromLayout } from "@/lib/workspace-adapter";
 
 export const Route = createFileRoute("/_authenticated/studio/events/$eventId/venue")({
   head: () => ({ meta: [{ title: "Event Venue Map · EventScape Studio" }] }),
@@ -32,6 +36,12 @@ function EventVenueMapPage() {
   const { data: event } = useQuery({
     queryKey: ["event-basic", eventId],
     queryFn: async () => {
+      if (isDevelopmentEventMode()) {
+        const local = getDevelopmentEvent(eventId);
+        if (!local) return null;
+        const venue = local.venue_id ? getDevelopmentVenue(local.venue_id) : null;
+        return { id: local.id, name: local.name, venue_id: local.venue_id, venues: venue ? { id: venue.id, name: venue.name } : null };
+      }
       const { data, error } = await supabase
         .from("events")
         .select("id, name, venue_id, venues:venues(id, name)")
@@ -48,7 +58,26 @@ function EventVenueMapPage() {
   const snapshotKey = ["event-venue-snapshot", eventId];
   const { data: snapshot, isLoading: loadingSnapshot } = useQuery({
     queryKey: snapshotKey,
-    queryFn: () => fetchSnapshot({ data: { eventId } }),
+    queryFn: async () => {
+      if (isDevelopmentEventMode()) {
+        const local = getDevelopmentEvent(eventId);
+        if (!local) return null;
+        const layout = ensureDevelopmentEventLayout({ eventId, venueId: local.venue_id, eventName: local.name });
+        const state = fromLayout(layout.elements, layout.settings);
+        return {
+          updated_at: layout.updated_at,
+          model: {
+            venue: { name: local.name, canvas_width: state.canvas?.w ?? 1110, canvas_height: state.canvas?.h ?? 560, units: "ft" },
+            layers: [],
+            objects: [
+              ...state.objects.map((o) => ({ id: o.id, name: o.label, geometry: { x: o.x, y: o.y, w: o.w, h: o.h, rotation: o.rotation }, style: { fill: "#E4D8C4", stroke: "#8A7A68" } })),
+              ...state.booths.map((b) => ({ id: b.id, name: b.id, geometry: { x: b.x, y: b.y, w: b.w, h: b.h, rotation: b.rotation }, style: { fill: "#F7F1E6", stroke: "#B56B6B" } })),
+            ],
+          },
+        };
+      }
+      return fetchSnapshot({ data: { eventId } });
+    },
   });
 
   const templatesKey = ["venue-templates", venueId];

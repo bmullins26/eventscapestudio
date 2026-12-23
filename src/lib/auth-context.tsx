@@ -5,10 +5,8 @@ import { DEV_ACCESS_SIGNED_OUT_KEY, isDevelopmentAccessEnabled, isDevelopmentMod
 
 function shouldBypassAuth() {
   if (typeof window === "undefined") return false;
-  const host = window.location.hostname;
-  const localHost = host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host.endsWith(".localhost");
   const envBypass = (import.meta.env.VITE_SKIP_AUTH ?? "").toString().toLowerCase() === "true";
-  return localHost || envBypass || import.meta.env.DEV;
+  return isDevelopmentMode() || envBypass;
 }
 
 export type AppRole = "super_admin" | "organizer" | "staff" | "vendor";
@@ -72,7 +70,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         } as Session)
       : null,
   );
-  const [roles, setRoles] = useState<AppRole[]>(bypassAuth ? ["organizer"] : []);
+  const [roles, setRoles] = useState<AppRole[]>(bypassAuth ? ["organizer", "vendor", "super_admin"] : []);
   const [organizations, setOrganizations] = useState<OrgMembership[]>(
     bypassAuth ? [{ organizationId: "local-dev-org", organizationName: "Development Workspace", isOwner: true, permissions: ["*"] }] : [],
   );
@@ -140,7 +138,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             created_at: new Date().toISOString(),
           } as User,
         } as Session);
-        setRoles(["organizer"]);
+        setRoles(["organizer", "vendor", "super_admin"]);
         setOrganizations([{ organizationId: "local-dev-org", organizationName: "Development Workspace", isOwner: true, permissions: ["*"] }]);
         setActiveOrgId("local-dev-org");
         setContextError(null);

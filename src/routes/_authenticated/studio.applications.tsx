@@ -23,6 +23,11 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { scanApplicationImage } from "@/lib/studio.functions";
 import { useServerFn } from "@tanstack/react-start";
+import { isDevelopmentMode } from "@/lib/development-access";
+import { getDevelopmentEvents, saveDevelopmentEvent } from "@/lib/development-event-store";
+import { getDevelopmentApplication, getDevelopmentApplications, saveDevelopmentApplication, updateDevelopmentApplication } from "@/lib/development-workflow-store";
+import { readDevelopmentEventLayout } from "@/lib/event-layout-store";
+import { fromLayout } from "@/lib/workspace-adapter";
 
 export const Route = createFileRoute("/_authenticated/studio/applications")({
   head: () => ({ meta: [{ title: "Applications · EventScape Studio" }] }),
@@ -84,6 +89,11 @@ function ApplicationsPage() {
     queryKey: ["events-for-apps", orgId],
     enabled: !!orgId,
     queryFn: async () => {
+      if (isDevelopmentMode()) {
+        return getDevelopmentEvents()
+          .filter((event) => event.organization_id === orgId && !event.is_template && event.status !== "archived")
+          .map((event) => ({ id: event.id, name: event.name, applications_open: event.applications_open, is_public: event.is_public, slug: event.slug }));
+      }
       const { data } = await supabase.from("events").select("id, name, applications_open, is_public, slug").eq("organization_id", orgId!).eq("is_template", false).neq("status", "archived").order("starts_at", { ascending: false });
       return data ?? [];
     },
@@ -99,6 +109,7 @@ function ApplicationsPage() {
     queryKey: ["applications", eventId],
     enabled: !!eventId,
     queryFn: async (): Promise<App[]> => {
+      if (isDevelopmentMode()) return getDevelopmentApplications(orgId ?? "local-dev-org", eventId) as unknown as App[];
       const { data, error } = await supabase.from("applications").select("*").eq("event_id", eventId!).order("applied_at", { ascending: false });
       if (error) throw error;
       return (data ?? []) as App[];
@@ -120,6 +131,13 @@ function ApplicationsPage() {
   const togglePublic = async () => {
     if (!activeEvent) return;
     const next = !activeEvent.applications_open;
+    if (isDevelopmentMode()) {
+      const current = getDevelopmentEvents().find((event) => event.id === activeEvent.id);
+      if (current) saveDevelopmentEvent({ ...current, applications_open: next, is_public: next || current.is_public });
+      toast.success(next ? "Public applications enabled" : "Public applications closed");
+      qc.invalidateQueries({ queryKey: ["events-for-apps", orgId] });
+      return;
+    }
     const { error } = await supabase.from("events").update({ applications_open: next, is_public: next || activeEvent.is_public }).eq("id", activeEvent.id);
     if (error) toast.error(error.message);
     else { toast.success(next ? "Public applications enabled" : "Public applications closed"); qc.invalidateQueries({ queryKey: ["events-for-apps", orgId] }); }
@@ -135,6 +153,34 @@ function ApplicationsPage() {
   const saveNew = async () => {
     if (!creating || !orgId || !eventId) return;
     if (!creating.business_name.trim()) { toast.error("Business name required"); return; }
+    if (isDevelopmentMode()) {
+      saveDevelopmentApplication({
+        id: `local-app-${Date.now()}`,
+        organization_id: orgId,
+        event_id: eventId,
+        vendor_profile_id: `local-vendor-${Date.now()}`,
+        status: "pending",
+        entry_method: creating.entry_method,
+        business_name: creating.business_name.trim(),
+        contact_name: creating.contact_name || null,
+        applicant_email: creating.email || null,
+        applicant_phone: creating.phone || null,
+        products_sold: creating.products_sold || null,
+        size_requested: creating.size_requested || null,
+        requested_location: null,
+        needs_electricity: creating.needs_electricity,
+        special_requests: creating.special_requests || null,
+        payment_amount: creating.payment_amount ? Number(creating.payment_amount) : null,
+        notes: creating.notes || null,
+        internal_notes: null,
+        assigned_booth_id: null,
+        applied_at: new Date().toISOString(),
+      });
+      toast.success("Application saved");
+      setCreating(null);
+      qc.invalidateQueries({ queryKey: ["applications", eventId] });
+      return;
+    }
     // Find or create vendor_profile
     const { data: vp, error: vpErr } = await supabase.from("vendor_profiles").insert({
       business_name: creating.business_name.trim(),
@@ -366,6 +412,7 @@ function ApplicationWorkspace({ appId, onClose, events }: { appId: string | null
     queryKey: ["application", appId],
     enabled: !!appId,
     queryFn: async () => {
+      if (isDevelopmentMode()) return getDevelopmentApplication(appId!);
       const { data, error } = await supabase.from("applications").select("*, vendor_profiles(business_name, contact_name, email, phone)").eq("id", appId!).maybeSingle();
       if (error) throw error;
       return data;
@@ -376,6 +423,17 @@ function ApplicationWorkspace({ appId, onClose, events }: { appId: string | null
     queryKey: ["event-booths", app?.event_id],
     enabled: !!app?.event_id,
     queryFn: async () => {
+      if (isDevelopmentMode()) {
+        const layout = readDevelopmentEventLayout(app!.event_id);
+        return fromLayout(layout?.elements ?? [], layout?.settings ?? {}).booths.map((booth) => ({
+          id: booth.id,
+          code: booth.id,
+          size_label: booth.size,
+          status: booth.status,
+          price: booth.price,
+          assigned_application_id: null,
+        }));
+      }
       const { data } = await supabase.from("event_booths").select("id, code, size_label, status, price, assigned_application_id").eq("event_id", app!.event_id).order("code");
       return data ?? [];
     },
@@ -385,6 +443,7 @@ function ApplicationWorkspace({ appId, onClose, events }: { appId: string | null
     queryKey: ["app-activity", appId],
     enabled: !!appId,
     queryFn: async () => {
+      if (isDevelopmentMode()) return [];
       const { data } = await supabase.from("application_activity").select("*").eq("application_id", appId!).order("created_at", { ascending: false });
       return data ?? [];
     },
@@ -394,6 +453,9 @@ function ApplicationWorkspace({ appId, onClose, events }: { appId: string | null
     queryKey: ["vendor-history", app?.vendor_profile_id],
     enabled: !!app?.vendor_profile_id,
     queryFn: async () => {
+      if (isDevelopmentMode()) {
+        return getDevelopmentApplications(app!.organization_id).filter((row) => row.vendor_profile_id === app!.vendor_profile_id && row.id !== appId);
+      }
       const { data } = await supabase.from("applications").select("id, event_id, status, applied_at, payment_amount, events(name)").eq("vendor_profile_id", app!.vendor_profile_id).order("applied_at", { ascending: false });
       return (data ?? []).filter((r) => r.id !== appId);
     },
@@ -404,6 +466,13 @@ function ApplicationWorkspace({ appId, onClose, events }: { appId: string | null
   type AppStatus = "approved" | "archived" | "awaiting_payment" | "booth_assigned" | "checked_in" | "completed" | "draft" | "pending" | "rejected" | "waitlisted" | "withdrawn";
   const setStatus = async (status: AppStatus) => {
     if (!app) return;
+    if (isDevelopmentMode()) {
+      updateDevelopmentApplication(app.id, (current) => ({ ...current, status, decided_at: new Date().toISOString() }));
+      toast.success(`Marked ${status.replace("_", " ")}`);
+      qc.invalidateQueries({ queryKey: ["application", appId] });
+      qc.invalidateQueries({ queryKey: ["applications", app.event_id] });
+      return;
+    }
     const { error } = await supabase.from("applications").update({ status, decided_at: new Date().toISOString() }).eq("id", app.id);
     if (error) toast.error(error.message);
     else { toast.success(`Marked ${status.replace("_", " ")}`); qc.invalidateQueries({ queryKey: ["application", appId] }); qc.invalidateQueries({ queryKey: ["applications", app.event_id] }); qc.invalidateQueries({ queryKey: ["app-activity", appId] }); }
@@ -411,13 +480,20 @@ function ApplicationWorkspace({ appId, onClose, events }: { appId: string | null
 
   const assignBooth = async (boothId: string) => {
     if (!app) return;
+    if (isDevelopmentMode()) {
+      updateDevelopmentApplication(app.id, (current) => ({ ...current, assigned_booth_id: boothId, status: current.status === "approved" ? "booth_assigned" : current.status }));
+      toast.success("Booth assigned");
+      qc.invalidateQueries({ queryKey: ["application", appId] });
+      qc.invalidateQueries({ queryKey: ["applications", app.event_id] });
+      return;
+    }
     // Free previous booth
     if (app.assigned_booth_id) {
       await supabase.from("event_booths").update({ status: "available", assigned_application_id: null }).eq("id", app.assigned_booth_id);
     }
     const { error: bErr } = await supabase.from("event_booths").update({ status: "assigned", assigned_application_id: app.id }).eq("id", boothId);
     if (bErr) { toast.error(bErr.message); return; }
-    const { error } = await supabase.from("applications").update({ assigned_booth_id: boothId, status: app.status === "approved" ? "booth_assigned" : app.status }).eq("id", app.id);
+    const { error } = await supabase.from("applications").update({ assigned_booth_id: boothId, status: (app.status === "approved" ? "booth_assigned" : app.status) as AppStatus }).eq("id", app.id);
     if (error) { toast.error(error.message); return; }
     await supabase.from("application_activity").insert({ application_id: app.id, event_type: "booth_assigned", to_value: boothId });
     toast.success("Booth assigned");
@@ -494,8 +570,8 @@ function ApplicationWorkspace({ appId, onClose, events }: { appId: string | null
               </TabsContent>
 
               <TabsContent value="notes" className="space-y-3 pt-4">
-                <FieldRow label="Applicant notes"><Textarea rows={3} defaultValue={app.notes ?? ""} readOnly={readOnly} onBlur={async (e) => { if (readOnly) return; await supabase.from("applications").update({ notes: e.target.value }).eq("id", app.id); qc.invalidateQueries({ queryKey: ["application", appId] }); }} /></FieldRow>
-                <FieldRow label="Internal notes"><Textarea rows={3} defaultValue={app.internal_notes ?? ""} readOnly={readOnly} onBlur={async (e) => { if (readOnly) return; await supabase.from("applications").update({ internal_notes: e.target.value }).eq("id", app.id); qc.invalidateQueries({ queryKey: ["application", appId] }); }} /></FieldRow>
+                <FieldRow label="Applicant notes"><Textarea rows={3} defaultValue={app.notes ?? ""} readOnly={readOnly} onBlur={async (e) => { if (readOnly) return; if (isDevelopmentMode()) { updateDevelopmentApplication(app.id, (current) => ({ ...current, notes: e.target.value })); qc.invalidateQueries({ queryKey: ["application", appId] }); return; } await supabase.from("applications").update({ notes: e.target.value }).eq("id", app.id); qc.invalidateQueries({ queryKey: ["application", appId] }); }} /></FieldRow>
+                <FieldRow label="Internal notes"><Textarea rows={3} defaultValue={app.internal_notes ?? ""} readOnly={readOnly} onBlur={async (e) => { if (readOnly) return; if (isDevelopmentMode()) { updateDevelopmentApplication(app.id, (current) => ({ ...current, internal_notes: e.target.value })); qc.invalidateQueries({ queryKey: ["application", appId] }); return; } await supabase.from("applications").update({ internal_notes: e.target.value }).eq("id", app.id); qc.invalidateQueries({ queryKey: ["application", appId] }); }} /></FieldRow>
               </TabsContent>
 
               <TabsContent value="history" className="space-y-2 pt-4">
@@ -503,7 +579,7 @@ function ApplicationWorkspace({ appId, onClose, events }: { appId: string | null
                   history.map((h) => (
                     <div key={h.id} className="card-soft flex items-center gap-3 px-4 py-2">
                       <StatusBadge status={h.status} />
-                      <div className="flex-1"><p className="text-sm">{(h.events as unknown as { name: string } | null)?.name ?? "Event"}</p><p className="text-xs text-muted-foreground">{new Date(h.applied_at).toLocaleDateString()}</p></div>
+                      <div className="flex-1"><p className="text-sm">{("events" in h ? (h.events as unknown as { name: string } | null)?.name : null) ?? "Event"}</p><p className="text-xs text-muted-foreground">{new Date(h.applied_at).toLocaleDateString()}</p></div>
                       {h.payment_amount && <span className="text-sm">${Number(h.payment_amount).toFixed(2)}</span>}
                     </div>
                   ))

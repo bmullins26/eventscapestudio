@@ -3,6 +3,7 @@
 import { supabase } from "@/integrations/supabase/client";
 
 export const DEV_ACCESS_SIGNED_OUT_KEY = "eventscape.devAccess.signedOut";
+export const TEST_MODE_KEY = "eventscape.testMode";
 
 function isEnabled(value: string | undefined) {
   const normalized = (value ?? "").trim().toLowerCase();
@@ -26,10 +27,34 @@ function isLocalDevelopmentHost(hostname: string | undefined) {
   return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]" || hostname.endsWith(".localhost");
 }
 
-export function isDevelopmentMode() {
-  if (typeof window !== "undefined") {
-    if (isLocalDevelopmentHost(window.location.hostname)) return true;
+function isPreviewTestHost(hostname: string | undefined) {
+  if (!hostname) return false;
+  return hostname.endsWith(".workers.dev");
+}
+
+export function enableTestMode() {
+  if (typeof window === "undefined") return;
+  window.localStorage.setItem(TEST_MODE_KEY, "1");
+}
+
+export function isTestModeEnabled() {
+  if (typeof window === "undefined") return false;
+  const host = window.location.hostname;
+  if (isLocalDevelopmentHost(host) || isPreviewTestHost(host)) return true;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("test") === "1") {
+      window.localStorage.setItem(TEST_MODE_KEY, "1");
+      return true;
+    }
+    return window.localStorage.getItem(TEST_MODE_KEY) === "1";
+  } catch {
+    return false;
   }
+}
+
+export function isDevelopmentMode() {
+  if (isTestModeEnabled()) return true;
 
   return APP_MODE === "development" || APP_MODE === "dev" || import.meta.env.DEV;
 }

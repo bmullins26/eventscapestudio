@@ -1,4 +1,5 @@
 import { isDevelopmentMode } from "@/lib/development-access";
+import { ensureJccChristmasDemo } from "@/lib/jcc-christmas-demo";
 
 export type DevelopmentVenue = {
   id: string;
@@ -29,6 +30,7 @@ const DEFAULT_VENUE: DevelopmentVenue = {
 
 function read(): DevelopmentVenue[] {
   if (typeof window === "undefined") return [DEFAULT_VENUE];
+  ensureJccChristmasDemo();
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return [DEFAULT_VENUE];

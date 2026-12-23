@@ -1,12 +1,20 @@
+import { useEffect, useState } from "react";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { Brand } from "@/components/shared/brand";
 import { Button } from "@/components/ui/button";
 import { ClipboardCheck, Map, Store, DollarSign, Megaphone, Heart } from "lucide-react";
-import { isDevelopmentMode } from "@/lib/development-access";
+import { enableTestMode, isDevelopmentMode } from "@/lib/development-access";
+
+function isLocalHost() {
+  if (typeof window === "undefined") return false;
+  const host = window.location.hostname;
+  return host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host.endsWith(".localhost");
+}
 
 export const Route = createFileRoute("/")({
   beforeLoad: () => {
-    if (isDevelopmentMode()) {
+    // Keep the existing localhost shortcut into the workspace.
+    if (isLocalHost() && isDevelopmentMode()) {
       throw redirect({ to: "/app" });
     }
   },
@@ -23,7 +31,15 @@ const FEATURES = [
 ];
 
 function Landing() {
-  const appDestination = isDevelopmentMode() ? "/app" : "/auth";
+  const [testMode, setTestMode] = useState(false);
+  useEffect(() => {
+    setTestMode(isDevelopmentMode());
+  }, []);
+
+  const enterTestMode = () => {
+    enableTestMode();
+    setTestMode(true);
+  };
 
   return (
     <div className="min-h-screen bg-background">
@@ -36,8 +52,17 @@ function Landing() {
           <Link to="/contact" className="hover:text-foreground">Contact</Link>
         </nav>
         <div className="flex items-center gap-2">
-          <Link to={appDestination}><Button variant="ghost" size="sm">{isDevelopmentMode() ? "Open workspace" : "Sign in"}</Button></Link>
-          <Link to={appDestination}><Button size="sm">{isDevelopmentMode() ? "Open studio" : "Get started"}</Button></Link>
+          {testMode ? (
+            <>
+              <Link to="/portal"><Button variant="ghost" size="sm">Vendor</Button></Link>
+              <Link to="/studio"><Button size="sm">Open studio</Button></Link>
+            </>
+          ) : (
+            <>
+              <Link to="/auth"><Button variant="ghost" size="sm">Sign in</Button></Link>
+              <Button size="sm" onClick={enterTestMode}>Enter test mode</Button>
+            </>
+          )}
         </div>
       </header>
 
@@ -51,9 +76,24 @@ function Landing() {
           <p className="mx-auto mt-6 max-w-2xl text-base text-muted-foreground sm:text-lg">
             EventScape is the all-in-one platform for craft shows, vendor markets, festivals, and community events. Manage applications, booths, vendors, and payments — beautifully.
           </p>
+          {testMode && (
+            <p className="mx-auto mt-4 max-w-xl text-sm text-muted-foreground">
+              Test mode is on. Studio, vendor portal, and admin use demo data in this browser. No sign-in is required.
+            </p>
+          )}
           <div className="mt-8 flex flex-wrap justify-center gap-3">
-            <Link to={appDestination}><Button size="lg" className="rounded-full px-8">{isDevelopmentMode() ? "Open workspace" : "Start your studio"}</Button></Link>
-            <Link to={appDestination}><Button size="lg" variant="outline" className="rounded-full px-8">{isDevelopmentMode() ? "Open portal" : "I'm a vendor"}</Button></Link>
+            {testMode ? (
+              <>
+                <Link to="/studio"><Button size="lg" className="rounded-full px-8">Open studio</Button></Link>
+                <Link to="/portal"><Button size="lg" variant="outline" className="rounded-full px-8">Vendor portal</Button></Link>
+                <Link to="/admin"><Button size="lg" variant="outline" className="rounded-full px-8">Admin</Button></Link>
+              </>
+            ) : (
+              <>
+                <Link to="/auth"><Button size="lg" className="rounded-full px-8">Start your studio</Button></Link>
+                <Button size="lg" variant="outline" className="rounded-full px-8" onClick={enterTestMode}>Enter test mode</Button>
+              </>
+            )}
           </div>
         </div>
       </section>
