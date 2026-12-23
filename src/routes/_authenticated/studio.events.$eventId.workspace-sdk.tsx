@@ -1,43 +1,64 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { queryOptions, useSuspenseQuery, useQueryClient, useMutation } from "@tanstack/react-query";
+import { queryOptions, useSuspenseQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useMemo } from "react";
-import { toast } from "sonner";
-import WorkspaceApp, { WorkspaceDataProvider, type WorkspaceCtx } from "@/components/venue-workspace-sdk/App";
-import { createEventBooth, getEventWorkspaceSdk, patchEventBooth, patchVenueLayer } from "@/lib/workspace-sdk.functions";
+import { useCallback, useMemo } from "react";
+import WorkspaceApp, {
+  WorkspaceDataProvider,
+  type WorkspaceCtx,
+  type WorkspaceSaveState,
+} from "@/components/venue-workspace-sdk/App";
+import { getEventWorkspaceSdk } from "@/lib/workspace-sdk.functions";
+import { getEventLayout, saveEventLayout } from "@/lib/event-layout.functions";
+import { fromLayout, toLayout } from "@/lib/workspace-adapter";
 import { getDevelopmentEvent, isDevelopmentEventMode } from "@/lib/development-event-store";
 import { getDevelopmentVenue } from "@/lib/development-venue-store";
+import {
+  ensureDevelopmentEventLayout,
+  saveDevelopmentEventWorkspace,
+} from "@/lib/event-layout-store";
 
-const LOCAL_WORKSPACE_PREFIX = "eventscape-dev-event-workspace:";
+type BoothStatus = "available" | "reserved" | "paid" | "pending" | "sponsor" | "unavailable";
+
+function dbStatusToSdk(status: string | null | undefined, vendorProfileId?: string | null): BoothStatus {
+  if (status === "blocked") return "unavailable";
+  if (status === "occupied" || status === "paid") return "paid";
+  if (status === "held" || status === "pending") return "pending";
+  if (status === "assigned" || status === "reserved" || vendorProfileId) return "reserved";
+  if (status === "sponsor") return "sponsor";
+  return "available";
+}
 
 function getLocalWorkspace(eventId: string) {
   const event = getDevelopmentEvent(eventId);
-  let booths: Array<Record<string, unknown>> = [];
-  if (typeof window !== "undefined") {
-    try {
-      booths = JSON.parse(window.localStorage.getItem(`${LOCAL_WORKSPACE_PREFIX}${eventId}`) ?? "[]") as Array<Record<string, unknown>>;
-    } catch {
-      booths = [];
-    }
-  }
+  const venue = getDevelopmentVenue(event?.venue_id ?? "") ?? { id: event?.venue_id ?? "local-dev-venue", name: "Development Venue" };
+  const layout = ensureDevelopmentEventLayout({
+    eventId,
+    venueId: event?.venue_id ?? null,
+    eventName: event?.name ?? "Local Event",
+  });
+  const state = fromLayout(layout.elements, layout.settings);
   return {
-    event: event ?? { id: eventId, name: "Local Event", organization_id: "local-dev-org" },
-    venue: getDevelopmentVenue(event?.venue_id ?? "") ?? { id: "local-dev-venue", name: "Development Venue" },
-    layers: [],
-    booths,
-    applications: [],
-    payments: [],
+    event: event ?? { id: eventId, name: "Local Event", organization_id: "local-dev-org", venue_id: venue.id },
+    venue,
+    layout,
+    booths: state.booths,
+    objects: state.objects,
+    background: state.background,
+    canvas: state.canvas,
   };
-}
-
-function saveLocalWorkspace(eventId: string, booths: Array<Record<string, unknown>>) {
-  if (typeof window !== "undefined") window.localStorage.setItem(`${LOCAL_WORKSPACE_PREFIX}${eventId}`, JSON.stringify(booths));
 }
 
 const wsQueryOptions = (eventId: string) =>
   queryOptions({
     queryKey: ["workspace-sdk", eventId],
-      queryFn: () => isDevelopmentEventMode() ? getLocalWorkspace(eventId) : getEventWorkspaceSdk({ data: { eventId } }),
+    queryFn: async () => {
+      if (isDevelopmentEventMode()) return getLocalWorkspace(eventId);
+      const [sdk, layoutPayload] = await Promise.all([
+        getEventWorkspaceSdk({ data: { eventId } }),
+        getEventLayout({ data: { eventId } }),
+      ]);
+      return { ...sdk, layout: layoutPayload.layout };
+    },
   });
 
 export const Route = createFileRoute("/_authenticated/studio/events/$eventId/workspace-sdk")({
@@ -46,194 +67,134 @@ export const Route = createFileRoute("/_authenticated/studio/events/$eventId/wor
   component: WorkspaceRoute,
 });
 
-// Map real event_booths → SDK Booth shape (row/col derived from code, positions from x/y/width/height).
-function toSdkBooth(b: any, applications: any[], payments: any[]): any {
-  const m = /^([A-Za-z]+)(\d+)/.exec(b.code ?? "");
-  const row = m?.[1] ?? "?";
-  const col = m ? Number(m[2]) : 0;
-
-  const app = applications.find((a) => a.assigned_booth_id === b.id);
-  const pay = app ? payments.find((p) => p.application_id === app.id) : null;
-
-  let status: "available" | "reserved" | "paid" | "pending" | "sponsor" | "unavailable" = "available";
-  if (b.status === "blocked") status = "unavailable";
-  else if (pay?.status === "paid") status = "paid";
-  else if (b.status === "assigned" || b.vendor_profile_id) status = "reserved";
-  else if (app && (app.status === "pending" || app.status === "awaiting_payment")) status = "pending";
-  if (b.category === "Sponsor" || b.is_premium && b.category?.toLowerCase().includes("sponsor")) status = "sponsor";
-
-  return {
-    id: b.code ?? b.id,
-    row, col,
-    x: Number(b.x ?? 0), y: Number(b.y ?? 0),
-    w: Number(b.width ?? 72), h: Number(b.height ?? 58),
-    status,
-    vendor: b.vendor_profiles?.business_name ?? b.vendor ?? undefined,
-    category: b.category ?? undefined,
-    price: Number(b.price ?? 0),
-    electric: !!b.is_electric,
-    water: !!b.is_water,
-    corner: !!b.is_corner,
-    premium: !!b.is_premium,
-    size: b.size_label ?? `${Math.round(Number(b.width ?? 0))}×${Math.round(Number(b.height ?? 0))}`,
-    __dbId: b.id,
-  };
+function overlayBooths(layoutBooths: any[], dbBooths: any[]): any[] {
+  if (!dbBooths?.length) return layoutBooths;
+  return layoutBooths.map((booth) => {
+    const match = dbBooths.find((b) => b.event_object_id === booth.id || b.code === booth.id || b.code === `${booth.row}${booth.col || ""}`);
+    if (!match) return booth;
+    const status = dbStatusToSdk(match.status, match.vendor_profile_id);
+    return {
+      ...booth,
+      status: booth.status === "paid" || booth.status === "sponsor" || booth.status === "unavailable" || booth.status === "pending"
+        ? booth.status
+        : status,
+      vendor: match.vendor_profiles?.business_name ?? booth.vendor,
+      vendor_profile_id: match.vendor_profile_id ?? booth.vendor_profile_id ?? null,
+      notes: match.staff_notes ?? match.notes ?? booth.notes,
+      price: match.price != null ? Number(match.price) : booth.price,
+      electric: match.is_electric ?? booth.electric,
+      water: match.is_water ?? booth.water,
+      premium: match.is_premium ?? booth.premium,
+      corner: match.is_corner ?? booth.corner,
+      checked_in: Boolean(match.checked_in_at) || Boolean(booth.checked_in),
+      checked_in_at: match.checked_in_at ?? booth.checked_in_at ?? null,
+      __dbId: match.id,
+    };
+  });
 }
 
 function WorkspaceRoute() {
   const { eventId } = Route.useParams();
   const { data } = useSuspenseQuery(wsQueryOptions(eventId));
   const qc = useQueryClient();
-  const patchBooth = useServerFn(patchEventBooth);
-  const createBooth = useServerFn(createEventBooth);
-  const patchLayer = useServerFn(patchVenueLayer);
+  const saveLayout = useServerFn(saveEventLayout);
 
-  const mapSdkStatusToDb = (
-    status: "available" | "reserved" | "paid" | "pending" | "sponsor" | "unavailable",
-  ): "available" | "held" | "assigned" | "occupied" | "blocked" => {
-    if (status === "reserved") return "assigned";
-    if (status === "paid") return "occupied";
-    if (status === "pending") return "held";
-    if (status === "sponsor") return "assigned";
-    if (status === "unavailable") return "blocked";
-    return "available";
-  };
-
-  const boothMut = useMutation({
-    mutationFn: patchBooth,
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["workspace-sdk", eventId] }),
-    onError: (error) => {
-      const message = error instanceof Error ? error.message : "Failed to update booth";
-      console.error("Failed to patch booth", error);
-      toast.error(message);
-    },
-  });
-  const layerMut = useMutation({
-    mutationFn: patchLayer,
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["workspace-sdk", eventId] }),
-  });
-  const createBoothMut = useMutation({
-    mutationFn: createBooth,
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["workspace-sdk", eventId] }),
-    onError: (error) => {
-      const message = error instanceof Error ? error.message : "Failed to create booth";
-      console.error("Failed to create booth", error);
-      toast.error(message);
-    },
-  });
-
-  const booths = useMemo(
-    () => (data.booths ?? []).map((b: any) => toSdkBooth(b, data.applications ?? [], data.payments ?? [])),
-    [data.booths, data.applications, data.payments],
-  );
-
-  const layers = useMemo(
-    () =>
-      (data.layers ?? []).map((l: any) => ({
-        id: l.id,
-        name: l.name,
-        color: l.color ?? "#888",
-        visible: !!l.visible,
-        locked: !!l.locked,
-        kind: l.kind ?? "custom",
+  const layoutState = useMemo(() => {
+    if (isDevelopmentEventMode()) {
+      return {
+        booths: data.booths ?? [],
+        objects: data.objects ?? [],
+        background: data.background ?? null,
+        canvas: data.canvas,
+      };
+    }
+    const fromSaved = fromLayout(data.layout?.elements ?? [], data.layout?.settings ?? {});
+    const booths = overlayBooths(
+      fromSaved.booths.length ? fromSaved.booths : (data.booths ?? []).map((b: any) => ({
+        id: b.event_object_id ?? b.code ?? b.id,
+        row: String(b.code ?? "?").replace(/\d+$/, "") || "?",
+        col: Number(String(b.code ?? "").replace(/^[A-Za-z]+/, "") || 0),
+        x: Number(b.x ?? 0),
+        y: Number(b.y ?? 0),
+        w: Number(b.width ?? 72),
+        h: Number(b.height ?? 58),
+        status: dbStatusToSdk(b.status, b.vendor_profile_id),
+        vendor: b.vendor_profiles?.business_name ?? undefined,
+        vendor_profile_id: b.vendor_profile_id ?? null,
+        category: b.category ?? undefined,
+        price: Number(b.price ?? 0),
+        electric: !!b.is_electric,
+        water: !!b.is_water,
+        corner: !!b.is_corner,
+        premium: !!b.is_premium,
+        size: b.size_label ?? `${Math.round(Number(b.width ?? 0))}×${Math.round(Number(b.height ?? 0))}`,
+        notes: b.staff_notes ?? b.notes ?? undefined,
+        checked_in: Boolean(b.checked_in_at),
+        checked_in_at: b.checked_in_at ?? null,
       })),
-    [data.layers],
+      data.booths ?? [],
+    );
+    return {
+      booths,
+      objects: fromSaved.objects,
+      background: fromSaved.background,
+      canvas: fromSaved.canvas,
+    };
+  }, [data]);
+
+  const onSave = useCallback(
+    async (state: WorkspaceSaveState) => {
+      if (isDevelopmentEventMode()) {
+        saveDevelopmentEventWorkspace({
+          eventId,
+          venueId: data.event?.venue_id ?? data.venue?.id ?? null,
+          eventName: data.event?.name ?? "Local Event",
+          state: {
+            booths: state.booths as any,
+            objects: state.objects as any,
+            background: state.background,
+            canvas: state.canvas,
+          },
+        });
+        qc.invalidateQueries({ queryKey: ["workspace-sdk", eventId] });
+        return;
+      }
+      const { elements, settings } = toLayout({
+        booths: state.booths as any,
+        objects: state.objects as any,
+        background: state.background,
+        canvas: state.canvas,
+      });
+      await saveLayout({
+        data: {
+          eventId,
+          name: data.layout?.name ?? `${data.event?.name ?? "Event"} layout`,
+          settings,
+          elements,
+        },
+      });
+      qc.invalidateQueries({ queryKey: ["workspace-sdk", eventId] });
+    },
+    [data, eventId, qc, saveLayout],
   );
 
   const ctx: WorkspaceCtx = {
     venueName: data.venue?.name ?? "Venue",
     eventName: data.event?.name ?? "Event",
     organizationId: data.event?.organization_id,
-    booths,
-    layers,
-    onPatchBooth: (sdkId, patch) => {
-      const src = (data.booths ?? []).find((b: any) => (b.code ?? b.id) === sdkId);
-      if (isDevelopmentEventMode()) {
-        const current = [...(data.booths ?? [])];
-        const index = current.findIndex((b: any) => (b.code ?? b.id) === sdkId);
-        const next = {
-          ...(index >= 0 ? current[index] : { id: `local-booth-${Date.now()}`, code: sdkId }),
-          ...patch,
-          x: patch.x ?? (index >= 0 ? current[index].x : 100),
-          y: patch.y ?? (index >= 0 ? current[index].y : 100),
-          width: patch.w ?? (index >= 0 ? current[index].width : 72),
-          height: patch.h ?? (index >= 0 ? current[index].height : 58),
-        };
-        if (index >= 0) current[index] = next;
-        else current.push(next);
-        saveLocalWorkspace(eventId, current);
-        qc.setQueryData(["workspace-sdk", eventId], { ...data, booths: current });
-        return;
-      }
-      if (!src) {
-        createBoothMut.mutate({
-          data: {
-            event_id: eventId,
-            code: sdkId,
-            ...(patch.x !== undefined ? { x: patch.x } : {}),
-            ...(patch.y !== undefined ? { y: patch.y } : {}),
-            ...(patch.w !== undefined ? { width: patch.w } : {}),
-            ...(patch.h !== undefined ? { height: patch.h } : {}),
-            ...(patch.rotation !== undefined ? { rotation: patch.rotation } : {}),
-            ...(patch.status !== undefined ? { status: mapSdkStatusToDb(patch.status) } : {}),
-            ...(patch.price !== undefined ? { price: patch.price as number | null } : {}),
-            ...(patch.category !== undefined ? { category: patch.category as string | null } : {}),
-            ...(patch.electric !== undefined ? { is_electric: !!patch.electric } : {}),
-            ...(patch.water !== undefined ? { is_water: !!patch.water } : {}),
-            ...(patch.premium !== undefined ? { is_premium: !!patch.premium } : {}),
-            ...(patch.corner !== undefined ? { is_corner: !!patch.corner } : {}),
-            ...(patch.staff_notes !== undefined ? { staff_notes: patch.staff_notes } : {}),
-            ...(patch.vendor_notes !== undefined ? { vendor_notes: patch.vendor_notes } : {}),
-          },
-        });
-        return;
-      }
-      boothMut.mutate({
-        data: {
-          id: src.id,
-          ...(patch.x !== undefined ? { x: patch.x } : {}),
-          ...(patch.y !== undefined ? { y: patch.y } : {}),
-          ...(patch.w !== undefined ? { width: patch.w } : {}),
-          ...(patch.h !== undefined ? { height: patch.h } : {}),
-          ...(patch.rotation !== undefined ? { rotation: patch.rotation } : {}),
-          ...(patch.status !== undefined ? { status: mapSdkStatusToDb(patch.status) } : {}),
-          ...(patch.price !== undefined ? { price: patch.price as number | null } : {}),
-          ...(patch.category !== undefined ? { category: patch.category as string | null } : {}),
-          ...(patch.electric !== undefined ? { is_electric: !!patch.electric } : {}),
-          ...(patch.water !== undefined ? { is_water: !!patch.water } : {}),
-          ...(patch.premium !== undefined ? { is_premium: !!patch.premium } : {}),
-          ...(patch.corner !== undefined ? { is_corner: !!patch.corner } : {}),
-          ...(patch.staff_notes !== undefined ? { staff_notes: patch.staff_notes } : {}),
-          ...(patch.vendor_notes !== undefined ? { vendor_notes: patch.vendor_notes } : {}),
-        },
-      });
-    },
+    booths: layoutState.booths,
+    objects: layoutState.objects,
+    initialBackground: layoutState.background,
+    initialCanvas: layoutState.canvas,
+    workspaceMode: "blank",
+    layers: [],
+    onSave,
     onAssignVendor: (sdkId, args) => {
-      if (isDevelopmentEventMode()) {
-        const current = [...(data.booths ?? [])];
-        const index = current.findIndex((b: any) => (b.code ?? b.id) === sdkId);
-        if (index >= 0) {
-          current[index] = { ...current[index], vendor: args.vendor_name, vendor_profile_id: args.vendor_profile_id, category: args.category ?? current[index].category, status: "reserved" };
-          saveLocalWorkspace(eventId, current);
-          qc.setQueryData(["workspace-sdk", eventId], { ...data, booths: current });
-          toast.success(`Assigned ${args.vendor_name ?? "vendor"}`);
-        }
-        return;
-      }
-      const src = (data.booths ?? []).find((b: any) => (b.code ?? b.id) === sdkId);
-      if (!src) return;
-      boothMut.mutate({
-        data: {
-          id: src.id,
-          vendor_profile_id: args.vendor_profile_id,
-          status: args.vendor_profile_id ? "assigned" : "available",
-          ...(args.category !== undefined ? { category: args.category } : {}),
-        },
-      });
-    },
-    onLayerToggle: (id, patch) => {
-      if (isDevelopmentEventMode()) return;
-      layerMut.mutate({ data: { id, ...patch } });
+      // Assignment is applied in the SDK inspector; persistence happens on save
+      // and immediately through the in-memory booth patch. Double-booking is
+      // blocked in the inspector before this callback runs.
+      void sdkId;
+      void args;
     },
   };
 

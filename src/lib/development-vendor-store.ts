@@ -16,11 +16,50 @@ type StoredVendor = {
   } | null;
 };
 
+const DEMO_VENDORS: StoredVendor[] = [
+  {
+    vendor_profile_id: "local-vendor-maple",
+    account_status: "active",
+    vendor_profiles: {
+      business_name: "Maple Street Candles",
+      contact_name: "Avery Chen",
+      email: "avery@maplestreet.example",
+      phone: "555-0101",
+      product_categories: ["Crafts"],
+    },
+  },
+  {
+    vendor_profile_id: "local-vendor-oak",
+    account_status: "active",
+    vendor_profiles: {
+      business_name: "Oak & Thread",
+      contact_name: "Jordan Hale",
+      email: "jordan@oakandthread.example",
+      phone: "555-0102",
+      product_categories: ["Textiles"],
+    },
+  },
+];
+
+function ensureDevelopmentVendors(organizationId: string): StoredVendor[] {
+  if (typeof window === "undefined") return DEMO_VENDORS;
+  const key = `${PREFIX}${organizationId}`;
+  try {
+    const raw = window.localStorage.getItem(key);
+    const parsed = raw ? JSON.parse(raw) as { rows?: StoredVendor[] } : null;
+    const rows = parsed?.rows ?? [];
+    if (rows.length > 0) return rows;
+    window.localStorage.setItem(key, JSON.stringify({ rows: DEMO_VENDORS }));
+    return DEMO_VENDORS;
+  } catch {
+    return DEMO_VENDORS;
+  }
+}
+
 export function getDevelopmentVendors(organizationId: string): PickerVendor[] {
   if (typeof window === "undefined") return [];
   try {
-    const raw = window.localStorage.getItem(`${PREFIX}${organizationId}`);
-    const rows = raw ? JSON.parse(raw).rows as StoredVendor[] : [];
+    const rows = ensureDevelopmentVendors(organizationId);
     return (rows ?? []).filter((row) => row.vendor_profiles?.business_name).map((row) => ({
       vendor_profile_id: row.vendor_profile_id,
       business_name: row.vendor_profiles!.business_name,

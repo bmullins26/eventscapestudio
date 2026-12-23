@@ -63,8 +63,9 @@ function demoLayoutElements() {
   ];
 }
 
-async function requireSuccess<T>({ data, error }: { data: T; error: { message: string } | null }) {
+async function requireSuccess<T>({ data, error }: { data: T; error: { message: string } | null }): Promise<NonNullable<T>> {
   if (error) throw new Error(error.message);
+  if (data == null) throw new Error("Expected a database row");
   return data;
 }
 

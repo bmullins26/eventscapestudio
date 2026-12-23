@@ -115,7 +115,7 @@ function VenuesPage() {
     };
 
     if (isDevelopmentVenueMode()) {
-      saveDevelopmentVenue({ id: editing.id ?? `local-dev-venue-${Date.now()}`, ...payload });
+      saveDevelopmentVenue({ id: editing.id ?? `local-dev-venue-${Date.now()}`, archived_at: editing.archived_at ?? null, ...payload });
       toast.success(editing.id ? "Venue updated" : "Venue created");
       setEditing(null);
       qc.invalidateQueries({ queryKey: ["venues", orgId] });

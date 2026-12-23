@@ -80,8 +80,8 @@ function StudioDashboard() {
         supabase.from("organization_vendors").select("id, account_status").eq("organization_id", orgId!),
         supabase.from("vendor_invitations").select("id").eq("organization_id", orgId!).eq("status", "pending"),
       ]);
-      const failed = [ap, pa, bo, sp, ov, invites].find((result) => result.error);
-      if (failed?.error) throw failed.error;
+      const failed = [ap, pa, bo, sp, ov, invites].find((result) => "error" in result && result.error);
+      if (failed && "error" in failed && failed.error) throw failed.error;
       return {
         apps: ap.data ?? [],
         payments: pa.data ?? [],

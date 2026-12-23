@@ -50,46 +50,15 @@ export const createEventFromTemplate = createServerFn({ method: "POST" })
       .single();
     if (insErr) throw insErr;
 
-    // Materialize event_booths directly from the venue layout's booth objects.
-    const { data: layout } = await (supabase.from("venue_layouts" as never) as any)
-      .select("elements")
-      .eq("venue_id", data.venueId)
-      .maybeSingle();
-
-    const elements = ((layout?.elements ?? []) as Array<Record<string, unknown>>)
-      .filter((el) => el.kind === "booth");
-
-    if (elements.length > 0) {
-      const rows = elements
-        .map((el) => {
-          const objectId = typeof el.objectId === "string" ? el.objectId : null;
-          if (!objectId) return null;
-          return {
-            event_id: created.id,
-            event_object_id: objectId,
-            code: typeof el.label === "string" ? el.label : "",
-            x: Number(el.x) || 0,
-            y: Number(el.y) || 0,
-            width: Number(el.w) || 0,
-            height: Number(el.h) || 0,
-            rotation: Number(el.rotation) || 0,
-            category: typeof el.category === "string" ? el.category : null,
-            size_label: typeof el.size === "string" ? el.size : null,
-            price: typeof el.price === "number" ? el.price : null,
-            is_electric: Boolean(el.isElectric),
-            is_water: Boolean(el.isWater),
-            is_premium: Boolean(el.isPremium),
-            is_corner: Boolean(el.isCorner),
-            status: "available" as const,
-          };
-        })
-        .filter((row): row is NonNullable<typeof row> => !!row);
-
-      if (rows.length > 0) {
-        const { error: bErr } = await (supabase.from("event_booths" as never) as any).insert(rows);
-        if (bErr) throw bErr;
-      }
-    }
+    // Copy the full venue layout into an event-owned snapshot and materialize
+    // every rentable space. Later venue edits do not change this event.
+    const { copyVenueLayoutToEvent } = await import("@/lib/event-layout.functions");
+    await copyVenueLayoutToEvent(supabase, {
+      eventId: created.id,
+      venueId: data.venueId,
+      userId,
+      eventName: data.name,
+    });
 
     return { id: created.id };
   });

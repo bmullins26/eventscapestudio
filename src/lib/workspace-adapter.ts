@@ -37,6 +37,8 @@ export interface AdapterBooth {
   notes?: string;
   tags?: string[];
   layer_id?: string;
+  checked_in?: boolean;
+  checked_in_at?: string | null;
 }
 
 
@@ -66,6 +68,7 @@ export interface AdapterPlaced {
   tags?: string[];
   layer_id?: string;
   furniture?: boolean;
+  groupId?: string;
   meta?: Record<string, unknown>;
 }
 
@@ -159,6 +162,8 @@ export function fromLayout(elements: Array<Record<string, unknown>> | null | und
         notes: (el.notes as string | undefined) ?? undefined,
         tags: Array.isArray(el.tags) ? (el.tags as string[]) : undefined,
         layer_id: el.layer_id ? String(el.layer_id) : undefined,
+        checked_in: Boolean(el.checked_in ?? el.checked_in_at),
+        checked_in_at: (el.checked_in_at as string | null | undefined) ?? null,
       });
       continue;
     }
@@ -182,6 +187,7 @@ export function fromLayout(elements: Array<Record<string, unknown>> | null | und
       tags: Array.isArray(el.tags) ? (el.tags as string[]) : undefined,
       layer_id: el.layer_id ? String(el.layer_id) : undefined,
       furniture: Boolean(el.furniture),
+      groupId: typeof el.groupId === "string" ? el.groupId : (typeof (el.meta as Record<string, unknown> | undefined)?.groupId === "string" ? String((el.meta as Record<string, unknown>).groupId) : undefined),
       meta: (el.meta as Record<string, unknown> | undefined) ?? undefined,
     });
 
@@ -243,6 +249,8 @@ export function toLayout(state: WorkspaceState): {
       notes: b.notes ?? null,
       tags: b.tags ?? [],
       layer_id: b.layer_id ?? null,
+      checked_in: b.checked_in ?? false,
+      checked_in_at: b.checked_in_at ?? null,
     });
   }
 
@@ -262,7 +270,8 @@ export function toLayout(state: WorkspaceState): {
       tags: o.tags ?? [],
       layer_id: o.layer_id ?? null,
       furniture: o.furniture ?? false,
-      meta: o.meta ?? {},
+      groupId: o.groupId ?? null,
+      meta: { ...(o.meta ?? {}), ...(o.groupId ? { groupId: o.groupId } : {}) },
     });
 
   }
