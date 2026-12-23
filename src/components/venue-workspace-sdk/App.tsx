@@ -678,9 +678,9 @@ function CocktailTableSVG({ x, y, w, h }: { x:number; y:number; w:number; h:numb
 // Every rental variant renders through this component so status color, selection,
 // utilities, price, and vendor labels stay consistent across booth/table/food-truck.
 function BoothShape({
-  booth, isSel, isPrimary, onPointerDownBody, onPointerDownHandle,
+  booth, isSel, isPrimary, isDragging, onPointerDownBody, onPointerDownHandle,
 }: {
-  booth: Booth; isSel: boolean; isPrimary: boolean;
+  booth: Booth; isSel: boolean; isPrimary: boolean; isDragging?: boolean;
   onPointerDownBody: (e: React.PointerEvent, id: string) => void;
   onPointerDownHandle: (e: React.PointerEvent, id: string, handle: string) => void;
 }) {
@@ -776,9 +776,10 @@ function BoothShape({
   return (
     <g
       style={{cursor: isSel ? "move" : "pointer"}}
-      transform={rot ? `rotate(${rot} ${cx} ${cy})` : undefined}
+      transform={`${rot ? `rotate(${rot} ${cx} ${cy})` : ""}${isDragging ? ` translate(0 -4)` : ""}`.trim() || undefined}
+      opacity={isDragging ? 0.92 : 1}
     >
-      {!round && <rect x={x+2.5} y={y+3} width={w} height={h} fill="#3A3228" opacity="0.16" rx="4" pointerEvents="none"/>}
+      {!round && <rect x={x+2.5} y={y+(isDragging ? 8 : 3)} width={w} height={h} fill="#3A3228" opacity={isDragging ? 0.28 : 0.16} rx="4" pointerEvents="none"/>}
       {frame}
       {glyph}
       {!round && <rect x={x} y={y} width={w} height={h} rx="4" fill={sc.stroke} opacity={status === "available" ? 0.04 : 0.12} pointerEvents="none"/>}
@@ -998,8 +999,8 @@ function AreaSVG({ x, y, w, h, label }: { x:number; y:number; w:number; h:number
   );
 }
 
-function PlacedObjSVG({ o, isSel, onPointerDownBody, onPointerDownHandle }: {
-  o: PlacedObj; isSel: boolean;
+function PlacedObjSVG({ o, isSel, isDragging, onPointerDownBody, onPointerDownHandle }: {
+  o: PlacedObj; isSel: boolean; isDragging?: boolean;
   onPointerDownBody: (e: React.PointerEvent, id: string) => void;
   onPointerDownHandle: (e: React.PointerEvent, id: string, h: string) => void;
 }) {
@@ -1008,7 +1009,7 @@ function PlacedObjSVG({ o, isSel, onPointerDownBody, onPointerDownHandle }: {
   const cx = o.x + o.w/2, cy = o.y + o.h/2;
   const rot = o.rotation ?? 0;
   return (
-    <g style={{cursor: isSel?"move":"pointer"}} transform={rot ? `rotate(${rot} ${cx} ${cy})` : undefined}>
+    <g style={{cursor: isSel?"move":"pointer"}} opacity={isDragging ? 0.92 : 1} transform={`${rot ? `rotate(${rot} ${cx} ${cy})` : ""}${isDragging ? " translate(0 -4)" : ""}`.trim() || undefined}>
       {/* Invisible hit surface ΓÇö inner glyphs use pointerEvents="none" for perf */}
       <rect
         x={o.x} y={o.y} width={Math.max(o.w, 1)} height={Math.max(o.h, 1)}
@@ -1543,8 +1544,52 @@ function InspectorContent({
   );
 }
 
+function LibraryItem({ item, onPick, onHoldDrag }: { item: string; onPick: (item: string) => void; onHoldDrag?: (item: string, clientX: number, clientY: number) => void }) {
+  const holdRef = useRef<number | null>(null);
+  const originRef = useRef<{ x: number; y: number } | null>(null);
+  const latestRef = useRef<{ x: number; y: number } | null>(null);
+  const draggedRef = useRef(false);
+  const clearHold = () => {
+    if (holdRef.current != null) window.clearTimeout(holdRef.current);
+    holdRef.current = null;
+  };
+  return (
+    <button
+      type="button"
+      onClick={() => { if (!draggedRef.current) onPick(item); draggedRef.current = false; }}
+      onPointerDown={(e) => {
+        if (!onHoldDrag || e.pointerType === "mouse") return;
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+        draggedRef.current = false;
+        originRef.current = { x: e.clientX, y: e.clientY };
+        latestRef.current = { x: e.clientX, y: e.clientY };
+        clearHold();
+        holdRef.current = window.setTimeout(() => {
+          const point = latestRef.current ?? { x: e.clientX, y: e.clientY };
+          draggedRef.current = true;
+          onHoldDrag(item, point.x, point.y);
+        }, 380);
+      }}
+      onPointerMove={(e) => {
+        latestRef.current = { x: e.clientX, y: e.clientY };
+        const origin = originRef.current;
+        if (!origin || draggedRef.current) return;
+        if (Math.hypot(e.clientX - origin.x, e.clientY - origin.y) > 10) clearHold();
+      }}
+      onPointerUp={clearHold}
+      onPointerCancel={clearHold}
+      className="flex flex-col items-center gap-1 p-2 rounded bg-secondary/50 hover:bg-secondary border border-border/40 transition-colors"
+    >
+      <div className="w-8 h-8 rounded bg-muted flex items-center justify-center">
+        <LayoutGrid size={14} className="text-muted-foreground"/>
+      </div>
+      <span className="text-[9px] text-center text-muted-foreground leading-tight">{item}</span>
+    </button>
+  );
+}
+
 // ΓöÇΓöÇΓöÇ Object Library ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
-function ObjectLibrary({ onPick }: { onPick: (item: string) => void }) {
+function ObjectLibrary({ onPick, onHoldDrag }: { onPick: (item: string) => void; onHoldDrag?: (item: string, clientX: number, clientY: number) => void }) {
   const [open, setOpen] = useState<string[]>(["Rental Options"]);
   const toggle = (l:string) => setOpen(o=>o.includes(l)?o.filter(x=>x!==l):[...o,l]);
   return (
@@ -1564,13 +1609,7 @@ function ObjectLibrary({ onPick }: { onPick: (item: string) => void }) {
           {open.includes(cat.label) && (
             <div className="grid grid-cols-2 gap-1.5 px-3 pb-3">
               {cat.items.map((item)=>(
-                <button key={item} onClick={()=>onPick(item)}
-                  className="flex flex-col items-center gap-1 p-2 rounded bg-secondary/50 hover:bg-secondary border border-border/40 transition-colors">
-                  <div className="w-8 h-8 rounded bg-muted flex items-center justify-center">
-                    <LayoutGrid size={14} className="text-muted-foreground"/>
-                  </div>
-                  <span className="text-[9px] text-center text-muted-foreground leading-tight">{item}</span>
-                </button>
+                <LibraryItem key={item} item={item} onPick={onPick} onHoldDrag={onHoldDrag}/>
               ))}
             </div>
           )}
@@ -1629,12 +1668,12 @@ function Legend({ booths }: { booths: Booth[] }) {
 }
 
 // ΓöÇΓöÇΓöÇ Bottom sheet & mobile dock (unchanged look) ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
-function BottomSheet({ open, title, onClose, children }: { open:boolean; title:string; onClose:()=>void; children:React.ReactNode }) {
+function BottomSheet({ open, title, onClose, hidden, children }: { open:boolean; title:string; onClose:()=>void; hidden?:boolean; children:React.ReactNode }) {
   if (!open) return null;
   return (
     <>
-      <div className="fixed inset-0 bg-black/40 z-[55] md:hidden" onClick={onClose}/>
-      <div className="fixed left-0 right-0 z-[60] md:hidden bg-card border-t border-border rounded-t-2xl shadow-2xl" style={{bottom:"7.25rem", maxHeight:"62vh", display:"flex", flexDirection:"column"}}>
+      <div className={`fixed inset-0 bg-black/40 z-[55] md:hidden ${hidden ? "opacity-0" : ""}`} onClick={onClose}/>
+      <div className={`fixed left-0 right-0 z-[60] md:hidden bg-card border-t border-border rounded-t-2xl shadow-2xl ${hidden ? "opacity-0" : ""}`} style={{bottom:"7.25rem", maxHeight:"62vh", display:"flex", flexDirection:"column"}}>
         <div className="flex flex-col items-center pt-2 pb-1 shrink-0">
           <div className="w-10 h-1 rounded-full bg-muted-foreground/30"/>
           <div className="flex items-center justify-between w-full px-4 pt-2">
@@ -1960,7 +1999,7 @@ export default function WorkspaceApp() {
   // Gestures
   type Gesture =
     | { kind: "idle" }
-    | { kind: "drag"; startWorld: {x:number;y:number}; origMap: Map<string, {x:number;y:number}>; hasMoved: boolean }
+    | { kind: "drag"; startWorld: {x:number;y:number}; startClient: {x:number;y:number}; origMap: Map<string, {x:number;y:number}>; lastMap: Map<string, {x:number;y:number}>; hasMoved: boolean; touch: boolean; historyPushed: boolean }
     | { kind: "resize"; id: string; handle: string; startWorld: {x:number;y:number}; orig: {x:number;y:number;w:number;h:number} }
     | { kind: "rotate"; id: string; center: {x:number;y:number}; startAngle: number; origRot: number }
     | { kind: "marquee"; start: {x:number;y:number}; end: {x:number;y:number}; add: boolean }
@@ -1970,6 +2009,8 @@ export default function WorkspaceApp() {
     | { kind: "bg-rotate"; center: {x:number;y:number}; startAngle: number; origRot: number };
   const gestureRef = useRef<Gesture>({ kind: "idle" });
   const [marquee, setMarquee] = useState<null | {x:number;y:number;w:number;h:number}>(null);
+  const [draggingIds, setDraggingIds] = useState<Set<string>>(new Set());
+  const [libraryGhost, setLibraryGhost] = useState<null | { item: string; x: number; y: number }>(null);
 
   const getObj = useCallback((id: string) => {
     if (id.startsWith("p:")) { const o = placed.find(p=>p.id===id); return o ? { x:o.x, y:o.y, w:o.w, h:o.h } : null; }
@@ -2014,7 +2055,7 @@ export default function WorkspaceApp() {
   const onPointerDownBoothBody = (e: React.PointerEvent, id: string) => {
     if (activeTool !== "select") return;
     e.stopPropagation();
-    (e.target as Element).setPointerCapture?.(e.pointerId);
+    svgRef.current?.setPointerCapture?.(e.pointerId);
     const grouped = expandGroup(id);
     let nextSel = selectedIds;
     if (e.shiftKey || e.metaKey || e.ctrlKey) {
@@ -2026,13 +2067,11 @@ export default function WorkspaceApp() {
     }
     setSelectedIds(nextSel);
     setPrimaryId(id);
-    if (isMobile) setSheet("inspector");
     if (isTablet) setRightOpen(true);
     const startWorld = clientToWorld(e.clientX, e.clientY);
     const origMap = new Map<string, {x:number;y:number}>();
     nextSel.forEach(sid => { const o = getObj(sid); if (o) origMap.set(sid, {x:o.x, y:o.y}); });
-    pushHistory();
-    gestureRef.current = { kind: "drag", startWorld, origMap, hasMoved: false };
+    gestureRef.current = { kind: "drag", startWorld, startClient: { x: e.clientX, y: e.clientY }, origMap, lastMap: new Map(origMap), hasMoved: false, touch: e.pointerType !== "mouse", historyPushed: false };
   };
   const onPointerDownHandle = (e: React.PointerEvent, id: string, handle: string) => {
     e.stopPropagation();
@@ -2195,10 +2234,20 @@ export default function WorkspaceApp() {
     }
     const w = clientToWorld(e.clientX, e.clientY);
     if (g.kind === "drag") {
+      const screenDist = Math.hypot(e.clientX - g.startClient.x, e.clientY - g.startClient.y);
+      if (!g.hasMoved && screenDist < 8) return;
+      if (!g.historyPushed) {
+        pushHistory();
+        g.historyPushed = true;
+      }
       const dx = w.x - g.startWorld.x, dy = w.y - g.startWorld.y;
       g.origMap.forEach((orig, id) => {
-        setObjPos(id, snap(orig.x + dx), snap(orig.y + dy));
+        const nextX = g.touch ? orig.x + dx : snap(orig.x + dx);
+        const nextY = g.touch ? orig.y + dy : snap(orig.y + dy);
+        g.lastMap.set(id, { x: nextX, y: nextY });
+        setObjPos(id, nextX, nextY);
       });
+      if (!g.hasMoved) setDraggingIds(new Set(g.origMap.keys()));
       g.hasMoved = true;
     } else if (g.kind === "resize") {
       const dx = w.x - g.startWorld.x, dy = w.y - g.startWorld.y;
@@ -2242,6 +2291,12 @@ export default function WorkspaceApp() {
   };
   const onSvgPointerUp = () => {
     const g = gestureRef.current;
+    if (g.kind === "drag" && g.hasMoved && g.touch) {
+      g.lastMap.forEach((pos, id) => {
+        setObjPos(id, snap(pos.x), snap(pos.y));
+      });
+    }
+    if (g.kind === "drag") setDraggingIds(new Set());
     if (g.kind === "marquee" && marquee) {
       const inside = new Set<string>(g.add ? Array.from(selectedIds) : []);
       const box = marquee;
@@ -2254,9 +2309,6 @@ export default function WorkspaceApp() {
     if (g.kind === "pan" && !g.moved) {
       setSelectedIds(new Set());
       setPrimaryId(null);
-    }
-    if (g.kind === "drag" && !g.hasMoved && isMobile) {
-      setSheet("inspector");
     }
     gestureRef.current = { kind: "idle" };
   };
@@ -2412,8 +2464,7 @@ export default function WorkspaceApp() {
     setPlaced(ps => ps.map(p => p.id === primaryId ? { ...p, ...patch } : p));
   };
 
-  // Onboard library click -> switch tool
-  const onLibraryPick = (item: string) => {
+  const toolForLibraryItem = (item: string): Tool => {
     const map: Record<string, Tool> = {
       // Rental Options ΓåÆ each creates a Rentable Space (Booth object) with its own renderer + defaults
       "standard booth":"rental_standard",
@@ -2444,9 +2495,40 @@ export default function WorkspaceApp() {
       "door":"door", "double door":"double_door", "ramp":"ramp", "hallway":"hallway", "non-rental area":"area",
     };
 
-    const tool = map[item.toLowerCase()] ?? "rect";
+    return map[item.toLowerCase()] ?? "rect";
+  };
+
+  // Onboard library click -> switch tool
+  const onLibraryPick = (item: string) => {
+    const tool = toolForLibraryItem(item);
     setActiveTool(tool);
     toast.message(`Click the canvas to place: ${item}`);
+  };
+
+  const beginLibraryDrag = (item: string, clientX: number, clientY: number) => {
+    setLibraryGhost({ item, x: clientX, y: clientY });
+    let lastPoint = { x: clientX, y: clientY };
+    const move = (event: PointerEvent) => {
+      if (event.clientX || event.clientY) lastPoint = { x: event.clientX, y: event.clientY };
+      setLibraryGhost((ghost) => ghost ? { ...ghost, x: lastPoint.x, y: lastPoint.y } : ghost);
+    };
+    const finish = (event: PointerEvent) => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", finish);
+      const dropPoint = event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : lastPoint;
+      setLibraryGhost(null);
+      setSheet(null);
+      const svg = svgRef.current;
+      if (!svg) return;
+      const rect = svg.getBoundingClientRect();
+      if (dropPoint.x < rect.left || dropPoint.x > rect.right || dropPoint.y < rect.top || dropPoint.y > rect.bottom) return;
+      const world = clientToWorld(dropPoint.x, dropPoint.y);
+      placeObjectAt(toolForLibraryItem(item), world.x, world.y);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", finish);
   };
 
 
@@ -2559,7 +2641,7 @@ export default function WorkspaceApp() {
               ))}
             </div>
             <div className="flex-1 overflow-hidden">
-              {activeTab==="objects" && <ObjectLibrary onPick={onLibraryPick}/>}
+              {activeTab==="objects" && <ObjectLibrary onPick={onLibraryPick} onHoldDrag={beginLibraryDrag}/>}
               {activeTab==="layers"  && <LayersPanel layers={derivedLayers} onToggle={toggleLayer}/>}
               {activeTab!=="objects" && activeTab!=="layers" && (
                 <div className="flex flex-col items-center justify-center h-full gap-2 text-muted-foreground px-4">
@@ -2726,7 +2808,7 @@ export default function WorkspaceApp() {
                   );
                 })}
                 {placed.filter(p => layerVisible(layerIdForPlaced(p.kind)) && roomVisible(p.roomId)).map(p => (
-                  <PlacedObjSVG key={p.id} o={p} isSel={selectedIds.has(p.id)}
+                  <PlacedObjSVG key={p.id} o={p} isSel={selectedIds.has(p.id)} isDragging={draggingIds.has(p.id)}
                     onPointerDownBody={onPointerDownBoothBody}
                     onPointerDownHandle={onPointerDownHandle}/>
                 ))}
@@ -2734,6 +2816,7 @@ export default function WorkspaceApp() {
                   <BoothShape key={b.id} booth={b}
                     isSel={selectedIds.has(b.id)}
                     isPrimary={primaryId === b.id}
+                    isDragging={draggingIds.has(b.id)}
                     onPointerDownBody={onPointerDownBoothBody}
                     onPointerDownHandle={onPointerDownHandle}/>
                 ))}
@@ -3000,7 +3083,12 @@ export default function WorkspaceApp() {
           <button onClick={()=>setSheet("inspector")} className="flex flex-col items-center gap-0.5 min-w-[48px] min-h-[48px] justify-center rounded-xl text-muted-foreground"><SlidersHorizontal size={20}/><span className="text-[9px]">Inspect</span></button>
         </div>
       </div>
-      <BottomSheet open={sheet==="objects"} title="Object Library" onClose={closeSheet}><ObjectLibrary onPick={(i)=>{onLibraryPick(i); closeSheet();}}/></BottomSheet>
+      <BottomSheet open={sheet==="objects"} title="Object Library" onClose={closeSheet} hidden={Boolean(libraryGhost)}><ObjectLibrary onPick={(i)=>{onLibraryPick(i); closeSheet();}} onHoldDrag={beginLibraryDrag}/></BottomSheet>
+      {libraryGhost && (
+        <div className="pointer-events-none fixed z-[80] -translate-x-1/2 -translate-y-1/2 rounded-full border border-primary bg-card px-3 py-2 text-xs font-medium text-foreground shadow-lg" style={{ left: libraryGhost.x, top: libraryGhost.y }}>
+          {libraryGhost.item}
+        </div>
+      )}
       <BottomSheet open={sheet==="layers"} title="Layers" onClose={closeSheet}><LayersPanel layers={derivedLayers} onToggle={toggleLayer}/></BottomSheet>
       <BottomSheet open={sheet==="inspector"} title={primaryBooth?`Booth ${primaryBooth.id}`: primaryPlaced ? (primaryPlaced.label || primaryPlaced.kind) : "Inspector"} onClose={closeSheet}>
         <InspectorContent booth={primaryBooth} booths={booths} placed={primaryPlaced} count={selectedIds.size} onPatch={patchPrimary} onPatchPlaced={patchPrimaryPlaced} onDelete={deleteSelection} onDuplicate={duplicateSelection}/>
