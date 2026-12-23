@@ -39,6 +39,7 @@ export interface AdapterBooth {
   layer_id?: string;
   checked_in?: boolean;
   checked_in_at?: string | null;
+  roomId?: string;
 }
 
 
@@ -71,6 +72,7 @@ export interface AdapterPlaced {
   layer_id?: string;
   furniture?: boolean;
   groupId?: string;
+  roomId?: string;
   meta?: Record<string, unknown>;
 }
 
@@ -89,11 +91,19 @@ export interface WorkspaceCanvas {
   h: number;
 }
 
+export interface WorkspaceRoom {
+  id: string;
+  name: string;
+}
+
 export interface WorkspaceState {
   booths: AdapterBooth[];
   objects: AdapterPlaced[];
   background: AdapterBackground | null;
   canvas?: WorkspaceCanvas;
+  rooms?: WorkspaceRoom[];
+  defaultRoom?: string;
+  roomLayoutVersion?: number;
 }
 
 /** Unified external model — one collection, one shape. */
@@ -166,6 +176,7 @@ export function fromLayout(elements: Array<Record<string, unknown>> | null | und
         layer_id: el.layer_id ? String(el.layer_id) : undefined,
         checked_in: Boolean(el.checked_in ?? el.checked_in_at),
         checked_in_at: (el.checked_in_at as string | null | undefined) ?? null,
+        roomId: typeof el.roomId === "string" ? el.roomId : undefined,
       });
       continue;
     }
@@ -190,6 +201,7 @@ export function fromLayout(elements: Array<Record<string, unknown>> | null | und
       layer_id: el.layer_id ? String(el.layer_id) : undefined,
       furniture: Boolean(el.furniture),
       groupId: typeof el.groupId === "string" ? el.groupId : (typeof (el.meta as Record<string, unknown> | undefined)?.groupId === "string" ? String((el.meta as Record<string, unknown>).groupId) : undefined),
+      roomId: typeof el.roomId === "string" ? el.roomId : (typeof (el.meta as Record<string, unknown> | undefined)?.roomId === "string" ? String((el.meta as Record<string, unknown>).roomId) : undefined),
       meta: (el.meta as Record<string, unknown> | undefined) ?? undefined,
     });
 
@@ -215,7 +227,21 @@ export function fromLayout(elements: Array<Record<string, unknown>> | null | und
     ? { w: Number(canvasSrc.w ?? 1110), h: Number(canvasSrc.h ?? 560) }
     : undefined;
 
-  return { booths, objects, background, canvas };
+  const rooms = Array.isArray(settings?.rooms)
+    ? (settings.rooms as Array<Record<string, unknown>>)
+        .filter((room) => typeof room.id === "string" && typeof room.name === "string")
+        .map((room) => ({ id: String(room.id), name: String(room.name) }))
+    : undefined;
+
+  return {
+    booths,
+    objects,
+    background,
+    canvas,
+    rooms: rooms?.length ? rooms : undefined,
+    defaultRoom: typeof settings?.defaultRoom === "string" ? settings.defaultRoom : undefined,
+    roomLayoutVersion: typeof settings?.roomLayoutVersion === "number" ? settings.roomLayoutVersion : undefined,
+  };
 }
 
 /* ------------------------------- To persistence ----------------------------- */
@@ -253,6 +279,7 @@ export function toLayout(state: WorkspaceState): {
       layer_id: b.layer_id ?? null,
       checked_in: b.checked_in ?? false,
       checked_in_at: b.checked_in_at ?? null,
+      roomId: b.roomId ?? null,
     });
   }
 
@@ -273,7 +300,8 @@ export function toLayout(state: WorkspaceState): {
       layer_id: o.layer_id ?? null,
       furniture: o.furniture ?? false,
       groupId: o.groupId ?? null,
-      meta: { ...(o.meta ?? {}), ...(o.groupId ? { groupId: o.groupId } : {}) },
+      roomId: o.roomId ?? null,
+      meta: { ...(o.meta ?? {}), ...(o.groupId ? { groupId: o.groupId } : {}), ...(o.roomId ? { roomId: o.roomId } : {}) },
     });
 
   }
@@ -281,6 +309,11 @@ export function toLayout(state: WorkspaceState): {
   const settings: Record<string, unknown> = {};
   if (state.background) settings.background = { ...state.background };
   if (state.canvas) settings.canvas = { ...state.canvas };
+  if (state.rooms?.length) {
+    settings.rooms = state.rooms.map((room) => ({ id: room.id, name: room.name }));
+    settings.defaultRoom = state.defaultRoom ?? state.rooms[0]?.id;
+    settings.roomLayoutVersion = state.roomLayoutVersion ?? 3;
+  }
 
   return { elements, settings };
 }

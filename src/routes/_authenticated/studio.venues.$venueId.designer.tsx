@@ -117,7 +117,7 @@ function VenueDesignerPage() {
   const qc = useQueryClient();
   const save = useServerFn(saveVenueLayout);
 
-  const { booths, objects, background, canvas } = useMemo(
+  const { booths, objects, background, canvas, rooms, defaultRoom, roomLayoutVersion } = useMemo(
     () => fromLayout(data.layout?.elements ?? [], data.layout?.settings ?? {}),
     [data.layout],
   );
@@ -129,6 +129,9 @@ function VenueDesignerPage() {
         objects: state.objects,
         background: state.background,
         canvas: state.canvas,
+        rooms: state.rooms,
+        defaultRoom: state.defaultRoom,
+        roomLayoutVersion: state.roomLayoutVersion,
       });
 
       if (isDevelopmentMode() || !isUuid(venueId)) {
@@ -166,6 +169,9 @@ function VenueDesignerPage() {
     objects,
     initialBackground: background,
     initialCanvas: canvas,
+    initialRooms: rooms,
+    defaultRoom,
+    roomLayoutVersion,
     workspaceMode: "blank",
     layers: [],
     onSave,

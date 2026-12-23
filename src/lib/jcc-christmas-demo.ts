@@ -11,8 +11,40 @@ const VENUE_KEY = "eventscape-dev-venues:local-dev-org";
 const EVENT_KEY = "eventscape-dev-events:local-dev-org";
 const VENUE_LAYOUT_KEY = `eventscape-dev-venue-layout:${JCC_VENUE_ID}`;
 const EVENT_LAYOUT_KEY = `eventscape-dev-event-layout:${JCC_EVENT_ID}`;
-const SEED_FLAG = "eventscape-jcc-christmas-seeded-v2";
-const PREVIOUS_SEED_FLAG = "eventscape-jcc-christmas-seeded-v1";
+const SEED_FLAG = "eventscape-jcc-christmas-seeded-v3";
+const PREVIOUS_SEED_FLAGS = ["eventscape-jcc-christmas-seeded-v1", "eventscape-jcc-christmas-seeded-v2"];
+const ROOM_LAYOUT_VERSION = 3;
+
+export const JCC_ROOMS = [
+  { id: "lobby", name: "Lobby (1-5)" },
+  { id: "main-hall", name: "Main Hall (6-23)" },
+  { id: "ramp-hall", name: "Ramp Hall (24-30)" },
+] as const;
+
+const ROOM_SHIFT: Record<string, { x: number; y: number }> = {
+  lobby: { x: 0, y: 0 },
+  "main-hall": { x: 160, y: 0 },
+  "ramp-hall": { x: 160, y: 140 },
+};
+
+const FEATURE_ROOMS: Record<string, string> = {
+  "front-doors": "lobby",
+  tree: "lobby",
+  desk: "lobby",
+  "chinese-auction": "lobby",
+  "entrance-mpr": "lobby",
+  preschool: "lobby",
+  "hall-doors": "main-hall",
+  "unlabeled-top": "main-hall",
+  "unlabeled-mid": "main-hall",
+  "unlabeled-end": "main-hall",
+  "table-16-arm": "main-hall",
+  "ramp-door": "ramp-hall",
+  ramp: "ramp-hall",
+  hall: "ramp-hall",
+  "table-27-arm": "ramp-hall",
+  "table-29-arm": "ramp-hall",
+};
 
 type TableSpec = {
   n: number;
@@ -165,14 +197,35 @@ const PREVIOUS_FEATURE_LABELS: Record<string, string> = {
   "table-29-arm": "29 extra",
 };
 
+function roomForTable(n: number) {
+  if (n <= 5) return "lobby";
+  if (n <= 23) return "main-hall";
+  return "ramp-hall";
+}
+
+function roomForElement(element: Record<string, unknown>) {
+  const id = elementId(element);
+  if (FEATURE_ROOMS[id]) return FEATURE_ROOMS[id];
+  const tableNumber = Number(id);
+  if (Number.isInteger(tableNumber) && tableNumber >= 1 && tableNumber <= 30) return roomForTable(tableNumber);
+  if (typeof element.roomId === "string" && element.roomId) return element.roomId;
+  const x = Number(element.x ?? 0);
+  const y = Number(element.y ?? 0);
+  if (y >= 440) return "ramp-hall";
+  if (x >= 520) return "main-hall";
+  return "lobby";
+}
+
 function tableElement(table: TableSpec, assigned: boolean) {
   const id = String(table.n);
+  const roomId = roomForTable(table.n);
+  const shift = ROOM_SHIFT[roomId];
   return {
     id,
     objectId: id,
     kind: "booth",
-    x: table.x,
-    y: table.y,
+    x: table.x + shift.x,
+    y: table.y + shift.y,
     w: table.w,
     h: table.h,
     rotation: 0,
@@ -195,17 +248,21 @@ function tableElement(table: TableSpec, assigned: boolean) {
     tags: [],
     checked_in: false,
     checked_in_at: null,
+    roomId,
   };
 }
 
 function featureElement(feature: FeatureSpec) {
+  const roomId = FEATURE_ROOMS[feature.id] ?? "lobby";
+  const shift = ROOM_SHIFT[roomId];
   return {
     id: feature.id,
     objectId: feature.id,
     kind: "placed",
     placedKind: feature.kind,
-    x: feature.x,
-    y: feature.y,
+    x: feature.x + shift.x,
+    y: feature.y + shift.y,
+    roomId,
     w: feature.w,
     h: feature.h,
     rotation: 0,
@@ -227,7 +284,16 @@ function layoutElements(assigned: boolean) {
   ];
 }
 
-const CANVAS = { w: 1140, h: 800 };
+const CANVAS = { w: 1320, h: 940 };
+
+function roomSettings() {
+  return {
+    canvas: CANVAS,
+    rooms: JCC_ROOMS.map((room) => ({ id: room.id, name: room.name })),
+    defaultRoom: "lobby",
+    roomLayoutVersion: ROOM_LAYOUT_VERSION,
+  };
+}
 
 function elementId(element: Record<string, unknown>) {
   return String(element.objectId ?? element.id ?? "").replace(/^p:/, "");
@@ -276,14 +342,45 @@ function upgradeSeededFeatures(elements: Array<Record<string, unknown>>) {
   return { elements: next, changed };
 }
 
+function splitSavedRooms(layout: { elements: Array<Record<string, unknown>>; settings?: Record<string, unknown> }) {
+  const settings = layout.settings ?? {};
+  if (Number(settings.roomLayoutVersion) === ROOM_LAYOUT_VERSION) {
+    let changed = false;
+    const elements = layout.elements.map((element) => {
+      if (typeof element.roomId === "string" && element.roomId) return element;
+      changed = true;
+      return { ...element, roomId: roomForElement(element) };
+    });
+    return { elements, settings: { ...settings, ...roomSettings(), canvas: settings.canvas ?? CANVAS }, changed: changed || !Array.isArray(settings.rooms) };
+  }
+
+  const elements = layout.elements.map((element) => {
+    const roomId = roomForElement(element);
+    const shift = ROOM_SHIFT[roomId] ?? { x: 0, y: 0 };
+    return {
+      ...element,
+      roomId,
+      x: Number(element.x ?? 0) + shift.x,
+      y: Number(element.y ?? 0) + shift.y,
+    };
+  });
+  return {
+    elements,
+    settings: { ...settings, ...roomSettings() },
+    changed: true,
+  };
+}
+
 function upgradeStoredLayout(key: string) {
-  const layout = readJson<{ elements?: Array<Record<string, unknown>> } | null>(key, null);
+  const layout = readJson<{ elements?: Array<Record<string, unknown>>; settings?: Record<string, unknown> } | null>(key, null);
   if (!layout || !Array.isArray(layout.elements)) return;
-  const upgraded = upgradeSeededFeatures(layout.elements);
-  if (!upgraded.changed) return;
+  const featured = upgradeSeededFeatures(layout.elements);
+  const split = splitSavedRooms({ elements: featured.elements, settings: layout.settings });
+  if (!featured.changed && !split.changed) return;
   window.localStorage.setItem(key, JSON.stringify({
     ...layout,
-    elements: upgraded.elements,
+    settings: split.settings,
+    elements: split.elements,
     updated_at: new Date().toISOString(),
   }));
 }
@@ -335,7 +432,7 @@ export function ensureJccChristmasDemo() {
     window.localStorage.setItem(VENUE_LAYOUT_KEY, JSON.stringify({
       id: `dev-layout-${JCC_VENUE_ID}`,
       name: `${JCC_VENUE_NAME} layout`,
-      settings: { canvas: CANVAS },
+      settings: roomSettings(),
       elements: layoutElements(false),
       updated_at: new Date().toISOString(),
     }));
@@ -367,7 +464,7 @@ export function ensureJccChristmasDemo() {
       eventId: JCC_EVENT_ID,
       venueId: JCC_VENUE_ID,
       name: `${JCC_EVENT_NAME} layout`,
-      settings: { canvas: CANVAS },
+      settings: roomSettings(),
       elements: layoutElements(true),
       updated_at: new Date().toISOString(),
     }));
@@ -375,6 +472,6 @@ export function ensureJccChristmasDemo() {
     upgradeStoredLayout(EVENT_LAYOUT_KEY);
   }
 
-  window.localStorage.removeItem(PREVIOUS_SEED_FLAG);
+  for (const flag of PREVIOUS_SEED_FLAGS) window.localStorage.removeItem(flag);
   window.localStorage.setItem(SEED_FLAG, "1");
 }

@@ -47,6 +47,9 @@ function getLocalWorkspace(eventId: string) {
     objects: state.objects,
     background: state.background,
     canvas: state.canvas,
+    rooms: state.rooms,
+    defaultRoom: state.defaultRoom,
+    roomLayoutVersion: state.roomLayoutVersion,
   };
 }
 
@@ -108,6 +111,9 @@ function WorkspaceRoute() {
         objects: data.objects ?? [],
         background: data.background ?? null,
         canvas: data.canvas,
+        rooms: data.rooms,
+        defaultRoom: data.defaultRoom,
+        roomLayoutVersion: data.roomLayoutVersion,
       };
     }
     const fromSaved = fromLayout(data.layout?.elements ?? [], data.layout?.settings ?? {});
@@ -141,6 +147,9 @@ function WorkspaceRoute() {
       objects: fromSaved.objects,
       background: fromSaved.background,
       canvas: fromSaved.canvas,
+      rooms: fromSaved.rooms,
+      defaultRoom: fromSaved.defaultRoom,
+      roomLayoutVersion: fromSaved.roomLayoutVersion,
     };
   }, [data]);
 
@@ -156,6 +165,9 @@ function WorkspaceRoute() {
             objects: state.objects as any,
             background: state.background,
             canvas: state.canvas,
+            rooms: state.rooms,
+            defaultRoom: state.defaultRoom,
+            roomLayoutVersion: state.roomLayoutVersion,
           },
         });
         qc.invalidateQueries({ queryKey: ["workspace-sdk", eventId] });
@@ -166,6 +178,9 @@ function WorkspaceRoute() {
         objects: state.objects as any,
         background: state.background,
         canvas: state.canvas,
+        rooms: state.rooms,
+        defaultRoom: state.defaultRoom,
+        roomLayoutVersion: state.roomLayoutVersion,
       });
       await saveLayout({
         data: {
@@ -188,6 +203,9 @@ function WorkspaceRoute() {
     objects: layoutState.objects,
     initialBackground: layoutState.background,
     initialCanvas: layoutState.canvas,
+    initialRooms: layoutState.rooms,
+    defaultRoom: layoutState.defaultRoom,
+    roomLayoutVersion: layoutState.roomLayoutVersion,
     workspaceMode: "blank",
     layers: [],
     onSave,

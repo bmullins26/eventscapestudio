@@ -18,6 +18,9 @@ export type EventWorkspaceState = {
   objects: AdapterPlaced[];
   background: AdapterBackground | null;
   canvas?: WorkspaceCanvas;
+  rooms?: Array<{ id: string; name: string }>;
+  defaultRoom?: string;
+  roomLayoutVersion?: number;
 };
 
 function readJson<T>(key: string): T | null {
@@ -138,6 +141,9 @@ export function ensureDevelopmentEventLayout(opts: {
       objects: venueState.objects,
       background: venueState.background,
       canvas: venueState.canvas,
+      rooms: venueState.rooms,
+      defaultRoom: venueState.defaultRoom,
+      roomLayoutVersion: venueState.roomLayoutVersion,
     });
     const record: EventLayoutRecord = {
       eventId: opts.eventId,
@@ -165,6 +171,9 @@ export function saveDevelopmentEventWorkspace(opts: {
     objects: opts.state.objects,
     background: opts.state.background,
     canvas: opts.state.canvas,
+    rooms: opts.state.rooms,
+    defaultRoom: opts.state.defaultRoom,
+    roomLayoutVersion: opts.state.roomLayoutVersion,
   });
   const record: EventLayoutRecord = {
     eventId: opts.eventId,

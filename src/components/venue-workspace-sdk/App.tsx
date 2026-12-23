@@ -30,6 +30,9 @@ export type WorkspaceSaveState = {
   objects: PlacedObj[];
   background: { url: string; x: number; y: number; w: number; h: number; opacity: number; locked: boolean; label: string; rotation?: number } | null;
   canvas?: { w: number; h: number };
+  rooms?: Array<{ id: string; name: string }>;
+  defaultRoom?: string;
+  roomLayoutVersion?: number;
 };
 export type WorkspaceCtx = {
   venueName: string;
@@ -42,6 +45,10 @@ export type WorkspaceCtx = {
   initialBackground?: WorkspaceSaveState["background"];
   /** Initial world canvas dimensions (world units). Optional; defaults to 1110├ù560. */
   initialCanvas?: { w: number; h: number };
+  /** Optional room tabs. Absent on venues and shows that are a single floor. */
+  initialRooms?: Array<{ id: string; name: string }>;
+  defaultRoom?: string;
+  roomLayoutVersion?: number;
   /** Blank is production default; examples must opt in explicitly. */
   workspaceMode?: WorkspaceMode;
   /** Read-only demo mode ΓÇö disables save/publish. */
@@ -127,6 +134,7 @@ interface Booth {
   notes?: string;
   checked_in?: boolean;
   checked_in_at?: string | null;
+  roomId?: string;
 }
 
 
@@ -150,6 +158,7 @@ export interface PlacedObj {
   notes?: string;
   tags?: string[];
   groupId?: string;
+  roomId?: string;
   /** Furniture flag — drives inspector variant. Rental Options are Booths, not PlacedObj. */
   furniture?: boolean;
 }
@@ -1689,6 +1698,16 @@ export default function WorkspaceApp() {
   const [background, setBackground] = useState<Background>(() => ctx?.initialBackground ?? null);
   const [canvasSize, setCanvasSize] = useState<{ w: number; h: number }>(() => ctx?.initialCanvas ?? { w: DEFAULT_WORLD_W, h: DEFAULT_WORLD_H });
   useEffect(() => { if (ctx?.initialCanvas) setCanvasSize(ctx.initialCanvas); }, [ctx?.initialCanvas]);
+  const rooms = ctx?.initialRooms ?? [];
+  const [activeRoomId, setActiveRoomId] = useState<string>(() => ctx?.defaultRoom ?? rooms[0]?.id ?? "all");
+  useEffect(() => {
+    if (!rooms.length) {
+      setActiveRoomId("all");
+      return;
+    }
+    setActiveRoomId((current) => (current === "all" || rooms.some((room) => room.id === current) ? current : (ctx?.defaultRoom ?? rooms[0].id)));
+  }, [ctx?.defaultRoom, rooms]);
+  const roomVisible = (roomId?: string) => !rooms.length || activeRoomId === "all" || roomId === activeRoomId;
   const WORLD_W = canvasSize.w;
   const WORLD_H = canvasSize.h;
   const bgLoadedRef = useRef(false);
@@ -1907,8 +1926,8 @@ export default function WorkspaceApp() {
 
   const fitMap = useCallback(() => {
     const items = [
-      ...booths.map((b) => ({ x: b.x, y: b.y, w: b.w, h: b.h })),
-      ...placed.map((p) => ({ x: p.x, y: p.y, w: p.w, h: p.h })),
+      ...booths.filter((b) => roomVisible(b.roomId)).map((b) => ({ x: b.x, y: b.y, w: b.w, h: b.h })),
+      ...placed.filter((p) => roomVisible(p.roomId)).map((p) => ({ x: p.x, y: p.y, w: p.w, h: p.h })),
     ];
     let minX = 0, minY = 0, maxX = WORLD_W, maxY = WORLD_H;
     if (items.length) {
@@ -1919,20 +1938,24 @@ export default function WorkspaceApp() {
     }
     const bw = Math.max(80, maxX - minX);
     const bh = Math.max(80, maxY - minY);
-    const nextZoom = Math.min(4, Math.max(0.35, Math.min(viewSize.w / bw, viewSize.h / bh)));
+    const nextZoom = Math.min(4, Math.max(0.2, Math.min(viewSize.w / bw, viewSize.h / bh)));
     setZoom(nextZoom);
     setPan({
       x: (viewSize.w - bw * nextZoom) / 2 - minX * nextZoom,
       y: (viewSize.h - bh * nextZoom) / 2 - minY * nextZoom,
     });
-  }, [booths, placed, viewSize.w, viewSize.h, WORLD_W, WORLD_H]);
+  }, [booths, placed, viewSize.w, viewSize.h, WORLD_W, WORLD_H, activeRoomId, rooms.length]);
+
+  useEffect(() => {
+    userMovedViewRef.current = false;
+  }, [activeRoomId]);
 
   useEffect(() => {
     if (userMovedViewRef.current) return;
     if (viewSize.w < 40 || viewSize.h < 40) return;
     fitMap();
     fittedRef.current = true;
-  }, [fitMap, viewSize.w, viewSize.h, booths.length, placed.length]);
+  }, [fitMap, viewSize.w, viewSize.h, booths.length, placed.length, activeRoomId]);
 
   // Gestures
   type Gesture =
@@ -2048,6 +2071,28 @@ export default function WorkspaceApp() {
     placeObjectAt(activeTool, w.x, w.y);
   };
 
+  const roomForPlacement = (x: number, y: number) => {
+    if (!rooms.length) return undefined;
+    if (activeRoomId !== "all") return activeRoomId;
+    let bestId = rooms[0]?.id;
+    let bestDist = Number.POSITIVE_INFINITY;
+    for (const room of rooms) {
+      const items = [
+        ...booths.filter((booth) => booth.roomId === room.id),
+        ...placed.filter((object) => object.roomId === room.id),
+      ];
+      if (!items.length) continue;
+      const cx = items.reduce((sum, item) => sum + item.x + item.w / 2, 0) / items.length;
+      const cy = items.reduce((sum, item) => sum + item.y + item.h / 2, 0) / items.length;
+      const dist = Math.hypot(x - cx, y - cy);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestId = room.id;
+      }
+    }
+    return bestId;
+  };
+
   const placeObjectAt = (tool: Tool, wx: number, wy: number) => {
     pushHistory();
     // Rental Options ΓÇö all placements create a Rentable Space (Booth object).
@@ -2057,7 +2102,7 @@ export default function WorkspaceApp() {
       const spec = RENTAL_VARIANTS[rentalVariant];
       const nextIdx = booths.length + 1;
       const id = `NB${nextIdx}`;
-      const nb: Booth = makeBooth(id, "N", nextIdx, snap(wx - spec.w/2), snap(wy - spec.h/2), spec.w, spec.h, "available", { variant: rentalVariant });
+      const nb: Booth = makeBooth(id, "N", nextIdx, snap(wx - spec.w/2), snap(wy - spec.h/2), spec.w, spec.h, "available", { variant: rentalVariant, roomId: roomForPlacement(wx, wy) });
       setBooths(bs => [...bs, nb]);
       setSelectedIds(new Set([id])); setPrimaryId(id);
       setDirty(d=>{const n=new Set(d);n.add(id);return n;});
@@ -2123,7 +2168,7 @@ export default function WorkspaceApp() {
       ? [...placed].reverse().find((p) => p.kind === kind && rectsTouch(p, { x: snap(wx - d.w/2), y: snap(wy - d.h/2), w: d.w, h: d.h }))
       : undefined;
     const groupId = neighbor?.groupId ?? (neighbor ? neighbor.id : (pathKinds.has(kind) ? id : undefined));
-    const obj: PlacedObj = { id, kind, x: snap(wx - d.w/2), y: snap(wy - d.h/2), w: d.w, h: d.h, label: d.label, rotation: 0, furniture: isFurniture, groupId };
+    const obj: PlacedObj = { id, kind, x: snap(wx - d.w/2), y: snap(wy - d.h/2), w: d.w, h: d.h, label: d.label, rotation: 0, furniture: isFurniture, groupId, roomId: roomForPlacement(wx, wy) };
     setPlaced(ps => {
       const next = [...ps, obj];
       if (neighbor && !neighbor.groupId && groupId) {
@@ -2200,8 +2245,8 @@ export default function WorkspaceApp() {
     if (g.kind === "marquee" && marquee) {
       const inside = new Set<string>(g.add ? Array.from(selectedIds) : []);
       const box = marquee;
-      booths.forEach(b => { if (b.x < box.x+box.w && b.x+b.w > box.x && b.y < box.y+box.h && b.y+b.h > box.y) inside.add(b.id); });
-      placed.forEach(p => { if (p.x < box.x+box.w && p.x+p.w > box.x && p.y < box.y+box.h && p.y+p.h > box.y) inside.add(p.id); });
+      booths.forEach(b => { if (roomVisible(b.roomId) && b.x < box.x+box.w && b.x+b.w > box.x && b.y < box.y+box.h && b.y+b.h > box.y) inside.add(b.id); });
+      placed.forEach(p => { if (roomVisible(p.roomId) && p.x < box.x+box.w && p.x+p.w > box.x && p.y < box.y+box.h && p.y+p.h > box.y) inside.add(p.id); });
       setSelectedIds(inside);
       setPrimaryId(inside.size ? Array.from(inside)[0] : null);
       setMarquee(null);
@@ -2224,7 +2269,7 @@ export default function WorkspaceApp() {
       const meta = e.metaKey || e.ctrlKey;
       if (meta && !e.shiftKey && e.key.toLowerCase() === "z") { e.preventDefault(); undo(); return; }
       if (meta && (e.key.toLowerCase() === "y" || (e.shiftKey && e.key.toLowerCase() === "z"))) { e.preventDefault(); redo(); return; }
-      if (meta && e.key.toLowerCase() === "a") { e.preventDefault(); const all = new Set<string>([...booths.map(b=>b.id), ...placed.map(p=>p.id)]); setSelectedIds(all); setPrimaryId(all.size?Array.from(all)[0]:null); return; }
+      if (meta && e.key.toLowerCase() === "a") { e.preventDefault(); const all = new Set<string>([...booths.filter(b=>roomVisible(b.roomId)).map(b=>b.id), ...placed.filter(p=>roomVisible(p.roomId)).map(p=>p.id)]); setSelectedIds(all); setPrimaryId(all.size?Array.from(all)[0]:null); return; }
       if (meta && e.key.toLowerCase() === "d") { e.preventDefault(); duplicateSelection(); return; }
       if (meta && e.key.toLowerCase() === "s") { e.preventDefault(); handleSave(); return; }
       if (e.key === "Delete" || e.key === "Backspace") { if (selectedIds.size) { e.preventDefault(); deleteSelection(); } return; }
@@ -2324,7 +2369,7 @@ export default function WorkspaceApp() {
     if (ctx?.onSave) {
       setSaveStatus("saving");
       try {
-        await ctx.onSave({ booths, objects: placed, background, canvas: canvasSize });
+        await ctx.onSave({ booths, objects: placed, background, canvas: canvasSize, rooms, defaultRoom: ctx.defaultRoom, roomLayoutVersion: ctx.roomLayoutVersion });
         initialSigRef.current = JSON.stringify({ b: booths, p: placed, bg: background, cv: canvasSize });
         setSaveStatus("saved");
         setDirty(new Set());
@@ -2345,7 +2390,7 @@ export default function WorkspaceApp() {
     toast.success(`Saved ${dirty.size} change${dirty.size===1?"":"s"}`);
     setDirty(new Set());
     setSaveStatus("saved");
-  }, [ctx, booths, placed, background, dirty, canvasSize]);
+  }, [ctx, booths, placed, background, dirty, canvasSize, rooms]);
 
   useEffect(() => {
     if (!ctx?.onSave || saveStatus !== "dirty") return;
@@ -2464,6 +2509,28 @@ export default function WorkspaceApp() {
           </div>
         </div>
       </header>
+
+      {rooms.length > 0 && (
+        <div className="flex items-center gap-1.5 overflow-x-auto border-b border-border bg-card px-2 py-1.5 shrink-0" style={{ scrollbarWidth: "none" }}>
+          {rooms.map((room) => (
+            <button
+              key={room.id}
+              type="button"
+              onClick={() => { setActiveRoomId(room.id); setSelectedIds(new Set()); setPrimaryId(null); }}
+              className={`shrink-0 rounded-full px-3 py-2 text-xs font-medium min-h-10 ${activeRoomId === room.id ? "bg-primary text-primary-foreground" : "bg-secondary text-foreground"}`}
+            >
+              {room.name}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => { setActiveRoomId("all"); setSelectedIds(new Set()); setPrimaryId(null); }}
+            className={`shrink-0 rounded-full px-3 py-2 text-xs font-medium min-h-10 ${activeRoomId === "all" ? "bg-primary text-primary-foreground" : "bg-secondary text-foreground"}`}
+          >
+            All rooms
+          </button>
+        </div>
+      )}
 
       {/* BODY */}
       <div className="flex flex-1 overflow-hidden min-h-0">
@@ -2641,12 +2708,29 @@ export default function WorkspaceApp() {
                 })()}
 
 
-                {placed.filter(p => layerVisible(layerIdForPlaced(p.kind))).map(p => (
+                {rooms.length > 0 && (activeRoomId === "all" ? rooms : rooms.filter((room) => room.id === activeRoomId)).map((room) => {
+                  const items = [
+                    ...booths.filter((b) => b.roomId === room.id),
+                    ...placed.filter((p) => p.roomId === room.id),
+                  ];
+                  if (!items.length) return null;
+                  const minX = Math.min(...items.map((item) => item.x)) - 18;
+                  const minY = Math.min(...items.map((item) => item.y)) - 28;
+                  const maxX = Math.max(...items.map((item) => item.x + item.w)) + 18;
+                  const maxY = Math.max(...items.map((item) => item.y + item.h)) + 18;
+                  return (
+                    <g key={room.id} pointerEvents="none">
+                      <rect x={minX} y={minY} width={maxX-minX} height={maxY-minY} rx={8} fill="#FBF7F0" stroke="#C4B8A5" strokeWidth={1.2}/>
+                      <text x={minX+10} y={minY+16} fill="#5C534C" fontSize={12} fontWeight="700" fontFamily="Inter,sans-serif">{room.name}</text>
+                    </g>
+                  );
+                })}
+                {placed.filter(p => layerVisible(layerIdForPlaced(p.kind)) && roomVisible(p.roomId)).map(p => (
                   <PlacedObjSVG key={p.id} o={p} isSel={selectedIds.has(p.id)}
                     onPointerDownBody={onPointerDownBoothBody}
                     onPointerDownHandle={onPointerDownHandle}/>
                 ))}
-                {layerVisible("rentable") && booths.map(b => (
+                {layerVisible("rentable") && booths.filter(b => roomVisible(b.roomId)).map(b => (
                   <BoothShape key={b.id} booth={b}
                     isSel={selectedIds.has(b.id)}
                     isPrimary={primaryId === b.id}
