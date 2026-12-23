@@ -53,7 +53,9 @@ export type PlacedKind =
   // Furniture (non-rentable)
   | "furn_table4" | "furn_banquet" | "furn_folding_chair" | "furn_banquet_chair"
   | "furn_ceremony_chair" | "furn_bar_stool" | "furn_display_table" | "furn_display_rack"
-  | "furn_display_shelf" | "furn_podium" | "furn_couch";
+  | "furn_display_shelf" | "furn_podium" | "furn_couch"
+  // Building features (non-rentable)
+  | "door" | "double_door" | "ramp" | "hallway" | "area";
 
 export interface AdapterPlaced {
   id: string;              // "p:<uuid>" — prefix required by SDK selection engine

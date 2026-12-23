@@ -108,7 +108,9 @@ type Tool =
   | "furn_cocktail" | "furn_banquet"
   | "furn_folding_chair" | "furn_banquet_chair" | "furn_ceremony_chair" | "furn_bar_stool"
   | "furn_display_table" | "furn_display_rack" | "furn_display_shelf" | "furn_podium"
-  | "furn_couch" | "furn_bench" | "furn_picnic";
+  | "furn_couch" | "furn_bench" | "furn_picnic"
+  // Building features (non-rentable)
+  | "door" | "double_door" | "ramp" | "hallway" | "area";
 type Sheet = "objects" | "layers" | "inspector" | null;
 
 interface Booth {
@@ -140,7 +142,8 @@ export interface PlacedObj {
       // Furniture (non-rentable)
       | "furn_table4" | "furn_banquet" | "furn_folding_chair" | "furn_banquet_chair"
       | "furn_ceremony_chair" | "furn_bar_stool" | "furn_display_table" | "furn_display_rack"
-      | "furn_display_shelf" | "furn_podium" | "furn_couch";
+      | "furn_display_shelf" | "furn_podium" | "furn_couch"
+      | "door" | "double_door" | "ramp" | "hallway" | "area";
   x: number; y: number; w: number; h: number; label?: string;
   rotation?: number;
   locked?: boolean;
@@ -170,6 +173,7 @@ const LAYER_DEFS: Array<{ id: string; name: string; color: string; kinds?: strin
   { id: "landscape", name: "Landscape", color: "#5E8A62", kinds: ["tree", "oak_tree", "pine_tree", "shrub", "flower_bed"] },
   { id: "utilities", name: "Utilities", color: "#C4A035", kinds: ["electrical", "generator", "water_hookup", "sewer"] },
   { id: "amenities", name: "Amenities", color: "#6A8A9A", kinds: ["restroom", "atm", "trash", "food_truck"] },
+  { id: "features", name: "Building features", color: "#8A6A58", kinds: ["door", "double_door", "ramp", "hallway", "area"] },
   { id: "furniture", name: "Furniture", color: "#A67C52", kinds: ["table6", "table8", "tableRound", "chair", "cocktail_table", "bench", "picnic_table", "furn_table4", "furn_banquet", "furn_folding_chair", "furn_banquet_chair", "furn_ceremony_chair", "furn_bar_stool", "furn_display_table", "furn_display_rack", "furn_display_shelf", "furn_podium", "furn_couch"] },
   { id: "other", name: "Other", color: "#8A847C" },
 ];
@@ -276,6 +280,7 @@ const OBJ_CATEGORIES = [
   { label:"Utilities",  items:["Electrical Panel","Generator","Water Hookup","Sewer Access"] },
   { label:"Landscape",  items:["Oak Tree","Pine Tree","Shrub","Flower Bed"] },
   { label:"Amenities",  items:["Restroom","ATM","Trash Station"] },
+  { label:"Building Features", items:["Door","Double Door","Ramp","Hallway","Non-rental Area"] },
 ];
 
 
@@ -845,6 +850,145 @@ function CanvasChrome({ showGrid, worldW, worldH }: { showGrid: boolean; worldW:
   );
 }
 
+function fitLabel(text: string, w: number, h: number) {
+  const size = Math.max(7, Math.min(11, Math.min(w / Math.max(text.length * 0.62, 1), h * 0.42)));
+  return size;
+}
+
+function DoorSVG({ x, y, w, h, label, double }: { x:number; y:number; w:number; h:number; label:string; double:boolean }) {
+  const horizontal = w >= h;
+  const ink = "#3F3A36";
+  const leaf = "#F7F1E6";
+  const swing = Math.max(8, Math.min(horizontal ? h * 0.85 : w * 0.85, horizontal ? w / (double ? 2.4 : 1.6) : h / (double ? 2.4 : 1.6)));
+  const labelSize = fitLabel(label, w, Math.max(10, h));
+  return (
+    <g pointerEvents="none">
+      <rect x={x} y={y} width={w} height={h} rx={2} fill="#FBF7F0" stroke="#C4B8A5" strokeWidth={0.8}/>
+      {horizontal ? (
+        <>
+          <line x1={x+2} y1={y+3} x2={x+w-2} y2={y+3} stroke={ink} strokeWidth={1.6}/>
+          {double ? (
+            <>
+              <line x1={x+w/2} y1={y+3} x2={x+w/2-swing} y2={y+3+swing} stroke={ink} strokeWidth={1.4}/>
+              <line x1={x+w/2} y1={y+3} x2={x+w/2+swing} y2={y+3+swing} stroke={ink} strokeWidth={1.4}/>
+              <path d={`M ${x+w/2-swing} ${y+3+swing} A ${swing} ${swing} 0 0 1 ${x+w/2} ${y+3}`} fill="none" stroke="#8A7A68" strokeWidth={0.9}/>
+              <path d={`M ${x+w/2+swing} ${y+3+swing} A ${swing} ${swing} 0 0 0 ${x+w/2} ${y+3}`} fill="none" stroke="#8A7A68" strokeWidth={0.9}/>
+            </>
+          ) : (
+            <>
+              <line x1={x+4} y1={y+3} x2={x+4} y2={y+3+swing} stroke={ink} strokeWidth={1.4}/>
+              <path d={`M ${x+4} ${y+3+swing} A ${swing} ${swing} 0 0 0 ${x+4+swing} ${y+3}`} fill={leaf} stroke="#8A7A68" strokeWidth={0.9}/>
+            </>
+          )}
+        </>
+      ) : (
+        <>
+          <line x1={x+3} y1={y+2} x2={x+3} y2={y+h-2} stroke={ink} strokeWidth={1.6}/>
+          {double ? (
+            <>
+              <line x1={x+3} y1={y+h/2} x2={x+3+swing} y2={y+h/2-swing} stroke={ink} strokeWidth={1.4}/>
+              <line x1={x+3} y1={y+h/2} x2={x+3+swing} y2={y+h/2+swing} stroke={ink} strokeWidth={1.4}/>
+              <path d={`M ${x+3+swing} ${y+h/2-swing} A ${swing} ${swing} 0 0 0 ${x+3} ${y+h/2}`} fill="none" stroke="#8A7A68" strokeWidth={0.9}/>
+              <path d={`M ${x+3+swing} ${y+h/2+swing} A ${swing} ${swing} 0 0 1 ${x+3} ${y+h/2}`} fill="none" stroke="#8A7A68" strokeWidth={0.9}/>
+            </>
+          ) : (
+            <>
+              <line x1={x+3} y1={y+4} x2={x+3+swing} y2={y+4} stroke={ink} strokeWidth={1.4}/>
+              <path d={`M ${x+3+swing} ${y+4} A ${swing} ${swing} 0 0 1 ${x+3} ${y+4+swing}`} fill={leaf} stroke="#8A7A68" strokeWidth={0.9}/>
+            </>
+          )}
+        </>
+      )}
+      <text x={x+w/2} y={h < 34 ? y+h-2 : y+h-4} textAnchor="middle" fill="#2C2825" fontSize={labelSize} fontWeight="700" fontFamily="Inter,sans-serif">{label}</text>
+    </g>
+  );
+}
+
+function RampSVG({ x, y, w, h, label }: { x:number; y:number; w:number; h:number; label:string }) {
+  const horizontal = w >= h;
+  const steps = 5;
+  return (
+    <g pointerEvents="none">
+      <rect x={x} y={y} width={w} height={h} rx={2} fill="#E7E1D6" stroke="#8A7A68" strokeWidth={0.9}/>
+      {horizontal ? (
+        <>
+          <polygon points={`${x+2},${y+h-2} ${x+w-2},${y+2} ${x+w-2},${y+h-2}`} fill="#D9CBB8"/>
+          {Array.from({ length: steps }).map((_, i) => {
+            const t = (i + 1) / (steps + 1);
+            const sx = x + 4 + (w - 8) * t;
+            return <line key={i} x1={sx} y1={y+h-3} x2={sx + 6} y2={y+4} stroke="#8A7A68" strokeWidth={0.8}/>;
+          })}
+          <path d={`M ${x+8} ${y+h/2} L ${x+w-10} ${y+h/2}`} stroke="#5C534C" strokeWidth={1} markerEnd="none"/>
+          <polygon points={`${x+w-12},${y+h/2-3} ${x+w-6},${y+h/2} ${x+w-12},${y+h/2+3}`} fill="#5C534C"/>
+        </>
+      ) : (
+        <>
+          <polygon points={`${x+2},${y+h-2} ${x+w-2},${y+2} ${x+2},${y+2}`} fill="#D9CBB8"/>
+          {Array.from({ length: steps }).map((_, i) => {
+            const t = (i + 1) / (steps + 1);
+            const sy = y + 4 + (h - 8) * t;
+            return <line key={i} x1={x+3} y1={sy} x2={x+w-3} y2={sy - 5} stroke="#8A7A68" strokeWidth={0.8}/>;
+          })}
+        </>
+      )}
+      <text x={x+w/2} y={y+h/2+3} textAnchor="middle" fill="#2C2825" fontSize={fitLabel(label, w, h)} fontWeight="700" fontFamily="Inter,sans-serif">{label}</text>
+    </g>
+  );
+}
+
+function HallwaySVG({ x, y, w, h, label }: { x:number; y:number; w:number; h:number; label:string }) {
+  const horizontal = w >= h;
+  return (
+    <g pointerEvents="none">
+      <rect x={x} y={y} width={w} height={h} rx={2} fill="#F3EDE3" stroke="#8A7A68" strokeWidth={0.9}/>
+      {horizontal ? (
+        <>
+          <line x1={x+2} y1={y+3} x2={x+w-2} y2={y+3} stroke="#5C534C" strokeWidth={1.6}/>
+          <line x1={x+2} y1={y+h-3} x2={x+w-2} y2={y+h-3} stroke="#5C534C" strokeWidth={1.6}/>
+          <line x1={x+6} y1={y+h/2} x2={x+w-6} y2={y+h/2} stroke="#C4B8A5" strokeWidth={1} strokeDasharray="4 3"/>
+        </>
+      ) : (
+        <>
+          <line x1={x+3} y1={y+2} x2={x+3} y2={y+h-2} stroke="#5C534C" strokeWidth={1.6}/>
+          <line x1={x+w-3} y1={y+2} x2={x+w-3} y2={y+h-2} stroke="#5C534C" strokeWidth={1.6}/>
+          <line x1={x+w/2} y1={y+6} x2={x+w/2} y2={y+h-6} stroke="#C4B8A5" strokeWidth={1} strokeDasharray="4 3"/>
+        </>
+      )}
+      <text
+        x={x+w/2}
+        y={y+h/2+3}
+        textAnchor="middle"
+        fill="#2C2825"
+        fontSize={fitLabel(label, horizontal ? w : h, horizontal ? h : w)}
+        fontWeight="700"
+        fontFamily="Inter,sans-serif"
+        transform={horizontal ? undefined : `rotate(-90 ${x+w/2} ${y+h/2})`}
+      >{label}</text>
+    </g>
+  );
+}
+
+function AreaSVG({ x, y, w, h, label }: { x:number; y:number; w:number; h:number; label:string }) {
+  const words = label.split(" ");
+  const twoLine = label.length > 12 && words.length > 1 && h >= 28;
+  const mid = Math.ceil(words.length / 2);
+  const line1 = twoLine ? words.slice(0, mid).join(" ") : label;
+  const line2 = twoLine ? words.slice(mid).join(" ") : "";
+  const size = fitLabel(twoLine ? line1 : label, w - 6, twoLine ? h / 2 : h);
+  return (
+    <g pointerEvents="none">
+      <rect x={x} y={y} width={w} height={h} rx={4} fill="#F6EFE4" stroke="#B56B6B" strokeWidth={1.1} strokeDasharray="3 2"/>
+      <text x={x+w/2} y={twoLine ? y+h/2-2 : y+h/2+3} textAnchor="middle" fill="#2C2825" fontSize={size} fontWeight="700" fontFamily="Inter,sans-serif">{line1}</text>
+      {twoLine ? (
+        <text x={x+w/2} y={y+h/2+size+1} textAnchor="middle" fill="#2C2825" fontSize={size} fontWeight="700" fontFamily="Inter,sans-serif">{line2}</text>
+      ) : null}
+      {h >= 36 ? (
+        <text x={x+w/2} y={y+h-4} textAnchor="middle" fill="#8A6A58" fontSize={6.5} fontFamily="Inter,sans-serif">Non-rental</text>
+      ) : null}
+    </g>
+  );
+}
+
 function PlacedObjSVG({ o, isSel, onPointerDownBody, onPointerDownHandle }: {
   o: PlacedObj; isSel: boolean;
   onPointerDownBody: (e: React.PointerEvent, id: string) => void;
@@ -889,12 +1033,41 @@ function PlacedObjSVG({ o, isSel, onPointerDownBody, onPointerDownHandle }: {
           onPointerDown={(e)=>onPointerDownBody(e, o.id)}/>
       )}
       {o.kind === "rect" && (
-        <rect x={o.x} y={o.y} width={o.w} height={o.h} fill="#ffffff10" stroke={stroke} strokeWidth={sw} rx={3}
-          onPointerDown={(e)=>onPointerDownBody(e, o.id)}/>
+        <g onPointerDown={(e)=>onPointerDownBody(e, o.id)}>
+          <rect x={o.x} y={o.y} width={o.w} height={o.h} fill="#ffffff10" stroke={stroke} strokeWidth={sw} rx={3}/>
+          {o.label ? (
+            <text x={o.x+o.w/2} y={o.y+o.h/2+3} textAnchor="middle" fill="#2C2825" fontSize={Math.max(8, Math.min(11, o.h*0.35))} fontFamily="Inter,sans-serif">{o.label}</text>
+          ) : null}
+        </g>
       )}
       {o.kind === "text" && (
-        <text x={o.x} y={o.y+o.h*0.7} fill="#fff" fontSize={Math.max(10, o.h*0.6)} fontFamily="Inter,sans-serif"
+        <text x={o.x} y={o.y+o.h*0.7} fill="#2C2825" fontSize={Math.max(10, o.h*0.6)} fontFamily="Inter,sans-serif"
           onPointerDown={(e)=>onPointerDownBody(e, o.id)}>{o.label ?? "Text"}</text>
+      )}
+      {o.kind === "door" && (
+        <g onPointerDown={(e)=>onPointerDownBody(e, o.id)}>
+          <DoorSVG x={o.x} y={o.y} w={o.w} h={o.h} label={o.label ?? "DOOR"} double={false}/>
+        </g>
+      )}
+      {o.kind === "double_door" && (
+        <g onPointerDown={(e)=>onPointerDownBody(e, o.id)}>
+          <DoorSVG x={o.x} y={o.y} w={o.w} h={o.h} label={o.label ?? "DOORS"} double/>
+        </g>
+      )}
+      {o.kind === "ramp" && (
+        <g onPointerDown={(e)=>onPointerDownBody(e, o.id)}>
+          <RampSVG x={o.x} y={o.y} w={o.w} h={o.h} label={o.label ?? "RAMP"}/>
+        </g>
+      )}
+      {o.kind === "hallway" && (
+        <g onPointerDown={(e)=>onPointerDownBody(e, o.id)}>
+          <HallwaySVG x={o.x} y={o.y} w={o.w} h={o.h} label={o.label ?? "HALL"}/>
+        </g>
+      )}
+      {o.kind === "area" && (
+        <g onPointerDown={(e)=>onPointerDownBody(e, o.id)}>
+          <AreaSVG x={o.x} y={o.y} w={o.w} h={o.h} label={o.label ?? "Area"}/>
+        </g>
       )}
       {o.kind === "road" && (
         <g onPointerDown={(e)=>onPointerDownBody(e, o.id)}>
@@ -940,7 +1113,14 @@ function PlacedObjSVG({ o, isSel, onPointerDownBody, onPointerDownHandle }: {
       {o.kind === "generator" && (<g onPointerDown={(e)=>onPointerDownBody(e, o.id)}><GeneratorSVG x={o.x} y={o.y} w={o.w} h={o.h}/></g>)}
       {o.kind === "water_hookup" && (<g onPointerDown={(e)=>onPointerDownBody(e, o.id)}><WaterHookupSVG x={o.x} y={o.y} w={o.w} h={o.h}/></g>)}
       {o.kind === "sewer" && (<g onPointerDown={(e)=>onPointerDownBody(e, o.id)}><SewerSVG x={o.x} y={o.y} w={o.w} h={o.h}/></g>)}
-      {o.kind === "oak_tree" && (<g onPointerDown={(e)=>onPointerDownBody(e, o.id)}><OakTreeSVG cx={o.x+o.w/2} cy={o.y+o.h/2} r={Math.min(o.w,o.h)/2}/></g>)}
+      {o.kind === "oak_tree" && (
+        <g onPointerDown={(e)=>onPointerDownBody(e, o.id)}>
+          <OakTreeSVG cx={o.x+o.w/2} cy={o.y+o.h/2 - (o.label ? 4 : 0)} r={Math.min(o.w,o.h)/2 * (o.label ? 0.78 : 1)}/>
+          {o.label ? (
+            <text x={o.x+o.w/2} y={o.y+o.h-1} textAnchor="middle" fill="#2C2825" fontSize={8} fontWeight="700" fontFamily="Inter,sans-serif">{o.label}</text>
+          ) : null}
+        </g>
+      )}
       {o.kind === "pine_tree" && (<g onPointerDown={(e)=>onPointerDownBody(e, o.id)}><PineTreeSVG cx={o.x+o.w/2} cy={o.y+o.h/2} r={Math.min(o.w,o.h)/2}/></g>)}
       {o.kind === "shrub" && (<g onPointerDown={(e)=>onPointerDownBody(e, o.id)}><ShrubSVG cx={o.x+o.w/2} cy={o.y+o.h/2}/></g>)}
       {o.kind === "flower_bed" && (<g onPointerDown={(e)=>onPointerDownBody(e, o.id)}><FlowerBedSVG x={o.x} y={o.y} w={o.w} h={o.h}/></g>)}
@@ -1906,6 +2086,7 @@ export default function WorkspaceApp() {
       electrical:"electrical", generator:"generator", water_hookup:"water_hookup", sewer:"sewer",
       oak_tree:"oak_tree", pine_tree:"pine_tree", shrub:"shrub", flower_bed:"flower_bed",
       cocktail_table:"cocktail_table", service_road:"service_road", emergency_lane:"emergency_lane",
+      door:"door", double_door:"double_door", ramp:"ramp", hallway:"hallway", area:"area",
       ...(furnitureKindMap as Record<string, PlacedObj["kind"]>),
     };
     const kind = kindMap[tool]; if (!kind) { toast.message(`Tool "${tool}" ΓÇö click canvas to place`); return; }
@@ -1930,6 +2111,8 @@ export default function WorkspaceApp() {
       furn_display_table:{w:60,h:22,label:"Display"}, furn_display_rack:{w:36,h:16,label:"Rack"},
       furn_display_shelf:{w:60,h:14,label:"Shelf"}, furn_podium:{w:22,h:22,label:"Podium"},
       furn_couch:{w:70,h:26,label:"Couch"}, furn_bench:{w:48,h:16}, furn_picnic:{w:70,h:36},
+      door:{w:36,h:36,label:"DOOR"}, double_door:{w:64,h:36,label:"DOORS"},
+      ramp:{w:120,h:28,label:"RAMP"}, hallway:{w:48,h:90,label:"HALL"}, area:{w:90,h:48,label:"Area"},
     };
 
     const d = defaults[tool] ?? { w:60,h:40 };
@@ -2213,6 +2396,7 @@ export default function WorkspaceApp() {
       "oak tree":"oak_tree", "pine tree":"pine_tree", "shrub":"shrub", "flower bed":"flower_bed",
       // Amenities
       "restroom":"restroom", "atm":"atm", "trash station":"trash",
+      "door":"door", "double door":"double_door", "ramp":"ramp", "hallway":"hallway", "non-rental area":"area",
     };
 
     const tool = map[item.toLowerCase()] ?? "rect";

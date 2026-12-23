@@ -11,7 +11,8 @@ const VENUE_KEY = "eventscape-dev-venues:local-dev-org";
 const EVENT_KEY = "eventscape-dev-events:local-dev-org";
 const VENUE_LAYOUT_KEY = `eventscape-dev-venue-layout:${JCC_VENUE_ID}`;
 const EVENT_LAYOUT_KEY = `eventscape-dev-event-layout:${JCC_EVENT_ID}`;
-const SEED_FLAG = "eventscape-jcc-christmas-seeded-v1";
+const SEED_FLAG = "eventscape-jcc-christmas-seeded-v2";
+const PREVIOUS_SEED_FLAG = "eventscape-jcc-christmas-seeded-v1";
 
 type TableSpec = {
   n: number;
@@ -101,23 +102,68 @@ const TABLES: TableSpec[] = [
 ];
 
 const FEATURES: FeatureSpec[] = [
-  { id: "front-doors", kind: "rect", x: 40, y: 36, w: 230, h: 28, label: "Front Doors" },
-  { id: "tree", kind: "oak_tree", x: 62, y: 228, w: 44, h: 44, label: "TREE" },
-  { id: "desk", kind: "rect", x: 214, y: 72, w: 78, h: 112, label: "Desk" },
-  { id: "chinese-auction", kind: "rect", x: 224, y: 206, w: 92, h: 40, label: "Chinese Auction" },
-  { id: "entrance-mpr", kind: "rect", x: 348, y: 246, w: 130, h: 36, label: "Entrance to MPR" },
-  { id: "preschool", kind: "rect", x: 300, y: 356, w: 84, h: 52, label: "Preschool" },
-  { id: "hall-doors", kind: "text", x: 548, y: 168, w: 52, h: 70, label: "DOORS" },
-  { id: "unlabeled-top", kind: "rect", x: 980, y: 56, w: 28, h: 28, label: "Unlabeled" },
-  { id: "unlabeled-mid", kind: "rect", x: 1044, y: 176, w: 28, h: 28, label: "Unlabeled" },
-  { id: "unlabeled-end", kind: "rect", x: 1012, y: 372, w: 28, h: 84, label: "Unlabeled" },
-  { id: "ramp-door", kind: "rect", x: 600, y: 456, w: 70, h: 26, label: "DOOR" },
-  { id: "ramp", kind: "rect", x: 674, y: 456, w: 220, h: 26, label: "RAMP" },
-  { id: "hall", kind: "text", x: 548, y: 600, w: 48, h: 70, label: "HALL" },
+  { id: "front-doors", kind: "double_door", x: 40, y: 28, w: 230, h: 42, label: "Front Doors" },
+  { id: "tree", kind: "oak_tree", x: 62, y: 228, w: 44, h: 52, label: "TREE" },
+  { id: "desk", kind: "area", x: 214, y: 72, w: 78, h: 112, label: "Desk" },
+  { id: "chinese-auction", kind: "area", x: 224, y: 206, w: 92, h: 40, label: "Chinese Auction" },
+  { id: "entrance-mpr", kind: "area", x: 348, y: 246, w: 130, h: 36, label: "Entrance to MPR" },
+  { id: "preschool", kind: "area", x: 300, y: 356, w: 84, h: 52, label: "Preschool" },
+  { id: "hall-doors", kind: "double_door", x: 548, y: 168, w: 52, h: 70, label: "DOORS" },
+  { id: "unlabeled-top", kind: "rect", x: 980, y: 56, w: 28, h: 28, label: "" },
+  { id: "unlabeled-mid", kind: "rect", x: 1044, y: 176, w: 28, h: 28, label: "" },
+  { id: "unlabeled-end", kind: "rect", x: 1012, y: 372, w: 28, h: 84, label: "" },
+  { id: "ramp-door", kind: "door", x: 600, y: 448, w: 70, h: 36, label: "DOOR" },
+  { id: "ramp", kind: "ramp", x: 674, y: 448, w: 220, h: 36, label: "RAMP" },
+  { id: "hall", kind: "hallway", x: 548, y: 600, w: 48, h: 70, label: "HALL" },
   { id: "table-16-arm", kind: "furn_table8", x: 668, y: 140, w: 64, h: 24, label: "16 extra" },
   { id: "table-27-arm", kind: "furn_table8", x: 848, y: 575, w: 24, h: 56, label: "27 extra" },
   { id: "table-29-arm", kind: "furn_table8", x: 686, y: 724, w: 48, h: 28, label: "29 extra" },
 ];
+
+const PREVIOUS_FEATURE_KINDS: Record<string, string> = {
+  "front-doors": "rect",
+  tree: "oak_tree",
+  desk: "rect",
+  "chinese-auction": "rect",
+  "entrance-mpr": "rect",
+  preschool: "rect",
+  "hall-doors": "text",
+  "unlabeled-top": "rect",
+  "unlabeled-mid": "rect",
+  "unlabeled-end": "rect",
+  "ramp-door": "rect",
+  ramp: "rect",
+  hall: "text",
+  "table-16-arm": "furn_table8",
+  "table-27-arm": "furn_table8",
+  "table-29-arm": "furn_table8",
+};
+
+const PREVIOUS_FEATURE_BOXES: Record<string, { x: number; y: number; w: number; h: number }> = {
+  "front-doors": { x: 40, y: 36, w: 230, h: 28 },
+  tree: { x: 62, y: 228, w: 44, h: 44 },
+  "ramp-door": { x: 600, y: 456, w: 70, h: 26 },
+  ramp: { x: 674, y: 456, w: 220, h: 26 },
+};
+
+const PREVIOUS_FEATURE_LABELS: Record<string, string> = {
+  "front-doors": "Front Doors",
+  tree: "TREE",
+  desk: "Desk",
+  "chinese-auction": "Chinese Auction",
+  "entrance-mpr": "Entrance to MPR",
+  preschool: "Preschool",
+  "hall-doors": "DOORS",
+  "unlabeled-top": "Unlabeled",
+  "unlabeled-mid": "Unlabeled",
+  "unlabeled-end": "Unlabeled",
+  "ramp-door": "DOOR",
+  ramp: "RAMP",
+  hall: "HALL",
+  "table-16-arm": "16 extra",
+  "table-27-arm": "27 extra",
+  "table-29-arm": "29 extra",
+};
 
 function tableElement(table: TableSpec, assigned: boolean) {
   const id = String(table.n);
@@ -167,7 +213,7 @@ function featureElement(feature: FeatureSpec) {
     label: feature.label,
     locked: false,
     hidden: false,
-    notes: feature.label === "Unlabeled" ? "Unlabeled rectangle on the floor plan. No vendor listed." : null,
+    notes: feature.label ? null : "Unlabeled rectangle on the floor plan. No vendor listed.",
     tags: [],
     furniture: feature.kind.startsWith("furn_"),
     meta: {},
@@ -182,6 +228,65 @@ function layoutElements(assigned: boolean) {
 }
 
 const CANVAS = { w: 1140, h: 800 };
+
+function elementId(element: Record<string, unknown>) {
+  return String(element.objectId ?? element.id ?? "").replace(/^p:/, "");
+}
+
+function upgradeSeededFeatures(elements: Array<Record<string, unknown>>) {
+  let changed = false;
+  const next = elements.map((element) => {
+    if (String(element.kind ?? "") === "booth") return element;
+    const feature = FEATURES.find((item) => item.id === elementId(element));
+    if (!feature) return element;
+
+    const currentKind = String(element.placedKind ?? element.kind ?? "");
+    const previousKind = PREVIOUS_FEATURE_KINDS[feature.id];
+    const kindStillSeeded = currentKind === previousKind || currentKind === feature.kind || currentKind === "placed";
+    if (!kindStillSeeded) return element;
+
+    const currentLabel = String(element.name ?? element.label ?? "");
+    const previousLabel = PREVIOUS_FEATURE_LABELS[feature.id] ?? "";
+    const labelStillSeeded = currentLabel === "" || currentLabel === previousLabel || currentLabel === feature.label || currentLabel === "Unlabeled";
+    const nextLabel = labelStillSeeded ? feature.label : currentLabel;
+    const previousBox = PREVIOUS_FEATURE_BOXES[feature.id];
+    const boxUntouched = Boolean(
+      previousBox &&
+      Number(element.x) === previousBox.x &&
+      Number(element.y) === previousBox.y &&
+      Number(element.w) === previousBox.w &&
+      Number(element.h) === previousBox.h,
+    );
+    const nextBox = boxUntouched ? { x: feature.x, y: feature.y, w: feature.w, h: feature.h } : null;
+
+    if (currentKind === feature.kind && currentLabel === nextLabel && !nextBox) return element;
+
+    changed = true;
+    return {
+      ...element,
+      kind: "placed",
+      placedKind: feature.kind,
+      name: nextLabel,
+      label: nextLabel,
+      furniture: feature.kind.startsWith("furn_"),
+      ...(nextBox ?? {}),
+      notes: feature.label ? (element.notes ?? null) : (element.notes ?? "Unlabeled rectangle on the floor plan. No vendor listed."),
+    };
+  });
+  return { elements: next, changed };
+}
+
+function upgradeStoredLayout(key: string) {
+  const layout = readJson<{ elements?: Array<Record<string, unknown>> } | null>(key, null);
+  if (!layout || !Array.isArray(layout.elements)) return;
+  const upgraded = upgradeSeededFeatures(layout.elements);
+  if (!upgraded.changed) return;
+  window.localStorage.setItem(key, JSON.stringify({
+    ...layout,
+    elements: upgraded.elements,
+    updated_at: new Date().toISOString(),
+  }));
+}
 
 function readJson<T>(key: string, fallback: T): T {
   try {
@@ -234,6 +339,8 @@ export function ensureJccChristmasDemo() {
       elements: layoutElements(false),
       updated_at: new Date().toISOString(),
     }));
+  } else {
+    upgradeStoredLayout(VENUE_LAYOUT_KEY);
   }
 
   const events = readJson<DevelopmentEvent[]>(EVENT_KEY, []);
@@ -264,7 +371,10 @@ export function ensureJccChristmasDemo() {
       elements: layoutElements(true),
       updated_at: new Date().toISOString(),
     }));
+  } else {
+    upgradeStoredLayout(EVENT_LAYOUT_KEY);
   }
 
+  window.localStorage.removeItem(PREVIOUS_SEED_FLAG);
   window.localStorage.setItem(SEED_FLAG, "1");
 }
